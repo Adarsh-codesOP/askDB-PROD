@@ -1,6 +1,263 @@
 import { useState, useRef, useEffect } from 'react';
-import { Send, Database, Loader, Copy, Sparkles, Server, Lock, User, Globe, CheckCircle2, AlertCircle, Cloud, HardDrive, BarChart3, PieChart, LineChart, TrendingUp, X, MessageSquarePlus, Lightbulb, ChevronDown, ChevronRight, Table2, Columns, Menu, Layers } from 'lucide-react';
+import { Send, Database, Loader, Copy, Sparkles, MessageSquarePlus, Lightbulb, ChevronDown, ChevronRight, Table2, Menu, Layers, Network, X, Cloud, HardDrive, BarChart3, PieChart, LineChart, Download, TrendingUp } from 'lucide-react';
 import { BarChart, Bar, PieChart as RePieChart, Pie, LineChart as ReLineChart, Line, XAxis, YAxis, CartesianGrid, Tooltip, Legend, ResponsiveContainer, Cell } from 'recharts';
+
+// ER Diagram Canvas Component
+const ERDiagramCanvas = ({ dbInfo, isOpen }) => {
+  const canvasRef = useRef(null);
+  const containerRef = useRef(null);
+
+  useEffect(() => {
+    if (!isOpen || !canvasRef.current || !dbInfo) return;
+    
+    const canvas = canvasRef.current;
+    const ctx = canvas.getContext('2d');
+    const DPR = window.devicePixelRatio || 1;
+    
+    const model = {
+      tables: dbInfo.tables || [],
+      columns: dbInfo.columns || {},
+      primary_keys: {}
+    };
+    
+    (dbInfo.tables || []).forEach(tableName => {
+      const cols = dbInfo.columns?.[tableName] || [];
+      const primaryKeys = cols.filter(col => col.primary_key).map(col => col.name);
+      if (primaryKeys.length > 0) {
+        model.primary_keys[tableName] = primaryKeys;
+      }
+    });
+    
+    let scale = 1;
+    let pan = { x: 20, y: 20 };
+    let isPanning = false;
+    let lastPan = { x: 0, y: 0 };
+    let tables = [];
+    let dragging = null;
+    
+    const resize = () => {
+      if (!canvas || !containerRef.current) return;
+      canvas.width = containerRef.current.clientWidth * DPR;
+      canvas.height = containerRef.current.clientHeight * DPR;
+      ctx.setTransform(DPR, 0, 0, DPR, 0, 0);
+      draw();
+    };
+    
+    const measureTable = (table) => {
+      const padding = 12;
+      const colHeight = 18;
+      const titleHeight = 26;
+      const maxColLength = Math.max(...table.cols.map(c => (c.name + ' : ' + c.type).length), table.name.length);
+      const width = Math.max(180, padding * 2 + maxColLength * 7);
+      const height = padding * 2 + titleHeight + table.cols.length * colHeight;
+      return { w: width, h: height, colHeight, titleHeight };
+    };
+    
+    const clear = () => { 
+      ctx.clearRect(0, 0, canvas.width / DPR, canvas.height / DPR); 
+    };
+    
+    const screenToWorld = (pt) => { 
+      return { x: pt.x / scale - pan.x, y: pt.y / scale - pan.y }; 
+    };
+    
+    const roundRect = (ctx, x, y, w, h, r) => {
+      ctx.beginPath();
+      ctx.moveTo(x + r, y);
+      ctx.lineTo(x + w - r, y);
+      ctx.arcTo(x + w, y, x + w, y + r, r);
+      ctx.lineTo(x + w, y + h - r);
+      ctx.arcTo(x + w, y + h, x + w - r, y + h, r);
+      ctx.lineTo(x + r, y + h);
+      ctx.arcTo(x, y + h, x, y + h - r, r);
+      ctx.lineTo(x, y + r);
+      ctx.arcTo(x, y, x + r, y, r);
+      ctx.closePath();
+    };
+    
+    const drawTable = (ctx, t) => {
+      ctx.fillStyle = '#1f2937';
+      roundRect(ctx, t.x, t.y, t.w, t.h, 8);
+      ctx.fill();
+    
+      ctx.fillStyle = '#3b82f6';
+      ctx.fillRect(t.x, t.y, t.w, t.titleHeight);
+      ctx.fillStyle = '#ffffff';
+      ctx.font = `bold ${14 / scale}px Arial`;
+      ctx.fillText(t.name, t.x + 10, t.y + t.titleHeight - 8);
+    
+      ctx.font = `${12 / scale}px Arial`;
+      for (let i = 0; i < t.cols.length; i++) {
+        const y = t.y + t.titleHeight + 10 + i * t.colHeight;
+        const col = t.cols[i];
+        
+        if (col.primary_key) {
+          ctx.fillStyle = '#fbbf24';
+          ctx.fillRect(t.x + 6, y - 8, 3, 3);
+        }
+        
+        ctx.fillStyle = col.primary_key ? '#fbbf24' : '#e5e7eb';
+        ctx.fillText(col.name, t.x + 14, y);
+        
+        ctx.fillStyle = '#9ca3af';
+        ctx.font = `${10 / scale}px Arial`;
+        const colTypeX = t.x + 14 + ctx.measureText(col.name).width + 8;
+        ctx.fillText(col.type, colTypeX, y);
+        ctx.font = `${12 / scale}px Arial`;
+      }
+      
+      ctx.strokeStyle = '#4b5563';
+      ctx.lineWidth = 2 / scale;
+      ctx.strokeRect(t.x, t.y, t.w, t.h);
+    };
+    
+    const draw = () => {
+      clear();
+      ctx.save();
+      ctx.scale(scale, scale);
+      ctx.translate(pan.x, pan.y);
+      
+      for (const t of tables) {
+        drawTable(ctx, t);
+      }
+    
+      ctx.restore();
+    };
+    
+    const buildTables = () => {
+      tables = [];
+      const gap = 80;
+      const maxWidth = containerRef.current ? containerRef.current.clientWidth * 0.85 : 900;
+      
+      for (const name of model.tables) {
+        const cols = model.columns[name] || [];
+        const t = { name, cols: cols.map(c => ({
+          name: c.name || 'unnamed',
+          type: c.type || 'unknown',
+          primary_key: c.primary_key || false
+        })), x: 0, y: 0, w: 0, h: 0 };
+        const dims = measureTable(t);
+        t.w = dims.w;
+        t.h = dims.h;
+        t.colHeight = dims.colHeight;
+        t.titleHeight = dims.titleHeight;
+        tables.push(t);
+      }
+      
+      let x = 40, y = 40;
+      const rowHeight = Math.max(...tables.map(t => t.h), 0) + gap;
+      
+      tables.forEach(table => {
+        if (x + table.w > maxWidth) {
+          x = 40;
+          y += rowHeight;
+        }
+        
+        table.x = x;
+        table.y = y;
+        x += table.w + gap;
+      });
+      
+      draw();
+    };
+    
+    const handleMouseDown = (ev) => {
+      const rect = canvas.getBoundingClientRect();
+      const pos = { x: (ev.clientX - rect.left), y: (ev.clientY - rect.top) };
+      const world = screenToWorld(pos);
+      
+      for (let i = tables.length - 1; i >= 0; i--) {
+        const t = tables[i];
+        if (world.x >= t.x && world.x <= t.x + t.w && world.y >= t.y && world.y <= t.y + t.h) {
+          dragging = { table: t, ox: world.x - t.x, oy: world.y - t.y };
+          tables.splice(i, 1);
+          tables.push(t);
+          draw();
+          return;
+        }
+      }
+      
+      isPanning = true;
+      lastPan = { x: ev.clientX, y: ev.clientY };
+    };
+    
+    const handleMouseMove = (ev) => {
+      if (dragging) {
+        const rect = canvas.getBoundingClientRect();
+        const pos = { x: (ev.clientX - rect.left), y: (ev.clientY - rect.top) };
+        const world = screenToWorld(pos);
+        dragging.table.x = world.x - dragging.ox;
+        dragging.table.y = world.y - dragging.oy;
+        draw();
+      } else if (isPanning) {
+        const dx = (ev.clientX - lastPan.x) / scale;
+        const dy = (ev.clientY - lastPan.y) / scale;
+        pan.x += dx;
+        pan.y += dy;
+        lastPan = { x: ev.clientX, y: ev.clientY };
+        draw();
+      }
+    };
+    
+    const handleMouseUp = () => {
+      dragging = null;
+      isPanning = false;
+    };
+    
+    const handleWheel = (ev) => {
+      ev.preventDefault();
+      const rect = canvas.getBoundingClientRect();
+      const cursor = { x: ev.clientX - rect.left, y: ev.clientY - rect.top };
+      const before = screenToWorld(cursor);
+      const delta = -ev.deltaY * 0.001;
+      const newScale = Math.min(3, Math.max(0.3, scale * (1 + delta)));
+      scale = newScale;
+      const after = screenToWorld(cursor);
+      pan.x += (before.x - after.x);
+      pan.y += (before.y - after.y);
+      draw();
+    };
+    
+    const handleContextMenu = (ev) => {
+      ev.preventDefault();
+      scale = 1;
+      pan = { x: 20, y: 20 };
+      draw();
+    };
+    
+    resize();
+    buildTables();
+    
+    canvas.addEventListener('mousedown', handleMouseDown);
+    window.addEventListener('mousemove', handleMouseMove);
+    window.addEventListener('mouseup', handleMouseUp);
+    canvas.addEventListener('wheel', handleWheel, { passive: false });
+    canvas.addEventListener('contextmenu', handleContextMenu);
+    window.addEventListener('resize', resize);
+    
+    return () => {
+      canvas.removeEventListener('mousedown', handleMouseDown);
+      window.removeEventListener('mousemove', handleMouseMove);
+      window.removeEventListener('mouseup', handleMouseUp);
+      canvas.removeEventListener('wheel', handleWheel);
+      canvas.removeEventListener('contextmenu', handleContextMenu);
+      window.removeEventListener('resize', resize);
+    };
+  }, [isOpen, dbInfo]);
+
+  return (
+    <div ref={containerRef} className="w-full h-full relative">
+      <canvas ref={canvasRef} className="w-full h-full" style={{ cursor: 'grab' }} />
+      <div className="absolute bottom-6 right-6 bg-gray-800/90 border border-gray-600 p-3 rounded-lg text-xs text-gray-300 backdrop-blur-sm">
+        <div className="font-semibold mb-1">Controls:</div>
+        <div>• Drag tables to move</div>
+        <div>• Mouse wheel to zoom</div>
+        <div>• Click + drag to pan</div>
+        <div>• Right-click to reset view</div>
+      </div>
+    </div>
+  );
+};
 
 function App() {
   const [connectionStatus, setConnectionStatus] = useState('disconnected');
@@ -24,7 +281,10 @@ function App() {
   const [suggestions, setSuggestions] = useState([]);
   const [sidebarOpen, setSidebarOpen] = useState(true);
   const [expandedTables, setExpandedTables] = useState({});
+  const [showERDiagram, setShowERDiagram] = useState(false);
+  const [vizTab, setVizTab] = useState('table');
   const messagesEndRef = useRef(null);
+  const chartRef = useRef(null);
 
   const COLORS = ['#3b82f6', '#8b5cf6', '#ec4899', '#10b981', '#f59e0b', '#ef4444', '#06b6d4', '#84cc16'];
 
@@ -87,7 +347,6 @@ function App() {
         tables: data.tables
       });
       
-      // Fetch full schema details
       const schemaResponse = await fetch("http://localhost:5000/api/db/schema", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
@@ -97,7 +356,6 @@ function App() {
       if (schemaResponse.ok) {
         const schemaData = await schemaResponse.json();
         setSchemaInfo(schemaData.schema);
-        // Expand first table by default
         if (data.tables.length > 0) {
           setExpandedTables({ [data.tables[0]]: true });
         }
@@ -132,6 +390,7 @@ function App() {
     setActiveVisualization(null);
     setSuggestions([]);
     setExpandedTables({});
+    setShowERDiagram(false);
   };
 
   const handleNewChat = async () => {
@@ -241,6 +500,7 @@ function App() {
           data: data.data,
           query: queryText
         });
+        setVizTab('table');
       }
     } catch (err) {
       const errorMessage = {
@@ -292,6 +552,68 @@ function App() {
     return '•';
   };
 
+  const downloadCSV = () => {
+    if (!activeVisualization?.data) return;
+    
+    const data = activeVisualization.data;
+    const columns = Object.keys(data[0]);
+    
+    let csv = columns.join(',') + '\n';
+    data.forEach(row => {
+      csv += columns.map(col => {
+        const val = row[col];
+        return typeof val === 'string' && val.includes(',') ? `"${val}"` : val;
+      }).join(',') + '\n';
+    });
+    
+    const blob = new Blob([csv], { type: 'text/csv' });
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement('a');
+    a.href = url;
+    a.download = `query_results_${new Date().getTime()}.csv`;
+    a.click();
+    URL.revokeObjectURL(url);
+  };
+
+  const downloadChart = async () => {
+    if (!chartRef.current) return;
+    
+    try {
+      const chartElement = chartRef.current.querySelector('.recharts-wrapper');
+      if (!chartElement) return;
+
+      const canvas = document.createElement('canvas');
+      const ctx = canvas.getContext('2d');
+      
+      const rect = chartElement.getBoundingClientRect();
+      canvas.width = rect.width * 2;
+      canvas.height = rect.height * 2;
+      
+      ctx.fillStyle = '#1f2937';
+      ctx.fillRect(0, 0, canvas.width, canvas.height);
+      
+      const svgElement = chartElement.querySelector('svg');
+      const svgString = new XMLSerializer().serializeToString(svgElement);
+      const img = new Image();
+      
+      img.onload = () => {
+        ctx.drawImage(img, 0, 0, canvas.width, canvas.height);
+        canvas.toBlob((blob) => {
+          const url = URL.createObjectURL(blob);
+          const a = document.createElement('a');
+          a.href = url;
+          a.download = `chart_${new Date().getTime()}.png`;
+          a.click();
+          URL.revokeObjectURL(url);
+        });
+      };
+      
+      img.src = 'data:image/svg+xml;base64,' + btoa(unescape(encodeURIComponent(svgString)));
+    } catch (err) {
+      console.error('Error downloading chart:', err);
+    }
+  };
+
   const renderSchemaExplorer = () => {
     if (!schemaInfo) return null;
 
@@ -302,7 +624,6 @@ function App() {
       <div className={`${sidebarOpen ? 'w-80' : 'w-0'} transition-all duration-300 bg-gray-900/80 backdrop-blur-sm border-r border-gray-700 overflow-hidden flex flex-col`}>
         {sidebarOpen && (
           <>
-            {/* Schema Header */}
             <div className="px-4 py-4 border-b border-gray-700">
               <div className="flex items-center justify-between mb-3">
                 <div className="flex items-center gap-2">
@@ -324,13 +645,19 @@ function App() {
               <div className="mt-2 text-xs text-gray-500">
                 {schemaInfo.tables?.length || 0} {entityName.toLowerCase()}
               </div>
+
+              <button
+                onClick={() => setShowERDiagram(true)}
+                className="w-full mt-3 px-3 py-2 bg-gradient-to-r from-blue-600 to-purple-600 hover:from-blue-700 hover:to-purple-700 rounded-lg text-xs font-medium text-white transition-all flex items-center justify-center gap-2"
+              >
+                <Network className="w-4 h-4" />
+                View ER Diagram
+              </button>
             </div>
 
-            {/* Schema Content */}
             <div className="flex-1 overflow-y-auto p-4 space-y-2">
               {schemaInfo.tables?.map((table) => (
                 <div key={table} className="bg-gray-800/50 border border-gray-700 rounded-lg overflow-hidden">
-                  {/* Table Header */}
                   <button
                     onClick={() => toggleTable(table)}
                     className="w-full px-3 py-2.5 flex items-center justify-between hover:bg-gray-700/50 transition-colors"
@@ -349,7 +676,6 @@ function App() {
                     </span>
                   </button>
 
-                  {/* Columns */}
                   {expandedTables[table] && schemaInfo.columns?.[table] && (
                     <div className="px-3 pb-2 space-y-1">
                       {schemaInfo.columns[table].map((col, idx) => (
@@ -374,7 +700,6 @@ function App() {
               ))}
             </div>
 
-            {/* Schema Actions */}
             <div className="px-4 py-3 border-t border-gray-700 space-y-2">
               <button
                 onClick={() => {
@@ -404,7 +729,7 @@ function App() {
   const renderVisualization = () => {
     if (!activeVisualization || !activeVisualization.data.length) return null;
 
-    const { type, data } = activeVisualization;
+    const { data } = activeVisualization;
     const columns = Object.keys(data[0]);
     
     const valueCol = columns.find(col => data.every(row => typeof row[col] === 'number'));
@@ -415,78 +740,91 @@ function App() {
       value: row[valueCol] || 0
     }));
 
+    const canShowCharts = valueCol && labelCol && data.length > 0;
+
     return (
       <div className="h-full flex flex-col bg-gray-800/50 backdrop-blur-sm border-l border-gray-700">
-        <div className="px-6 py-4 border-b border-gray-700 flex items-center justify-between">
-          <div className="flex items-center gap-3">
-            {type === 'pie' && <PieChart className="w-5 h-5 text-purple-400" />}
-            {type === 'bar' && <BarChart3 className="w-5 h-5 text-blue-400" />}
-            {type === 'line' && <LineChart className="w-5 h-5 text-green-400" />}
-            {type === 'table' && <Database className="w-5 h-5 text-gray-400" />}
-            <div>
-              <h3 className="text-sm font-semibold text-white capitalize">{type} Visualization</h3>
-              <p className="text-xs text-gray-400">{data.length} data points</p>
+        <div className="px-6 py-4 border-b border-gray-700">
+          <div className="flex items-center justify-between mb-4">
+            <div className="flex items-center gap-3">
+              <TrendingUp className="w-5 h-5 text-blue-400" />
+              <div>
+                <h3 className="text-sm font-semibold text-white">Data Visualization</h3>
+                <p className="text-xs text-gray-400">{data.length} records</p>
+              </div>
             </div>
+            <button
+              onClick={() => setActiveVisualization(null)}
+              className="p-2 hover:bg-gray-700 rounded-lg transition-colors"
+            >
+              <X className="w-4 h-4 text-gray-400" />
+            </button>
           </div>
-          <button
-            onClick={() => setActiveVisualization(null)}
-            className="p-2 hover:bg-gray-700 rounded-lg transition-colors"
-          >
-            <X className="w-4 h-4 text-gray-400" />
-          </button>
+
+          <div className="flex items-center gap-2">
+            <div className="flex bg-gray-900/50 rounded-lg p-1 gap-1">
+              <button
+                onClick={() => setVizTab('table')}
+                className={`px-3 py-1.5 rounded-md text-xs font-medium transition-all flex items-center gap-1.5 ${
+                  vizTab === 'table' 
+                    ? 'bg-blue-600 text-white' 
+                    : 'text-gray-400 hover:text-gray-300'
+                }`}
+              >
+                <Table2 className="w-3.5 h-3.5" />
+                Table
+              </button>
+              {canShowCharts && (
+                <>
+                  <button
+                    onClick={() => setVizTab('bar')}
+                    className={`px-3 py-1.5 rounded-md text-xs font-medium transition-all flex items-center gap-1.5 ${
+                      vizTab === 'bar' 
+                        ? 'bg-blue-600 text-white' 
+                        : 'text-gray-400 hover:text-gray-300'
+                    }`}
+                  >
+                    <BarChart3 className="w-3.5 h-3.5" />
+                    Bar
+                  </button>
+                  <button
+                    onClick={() => setVizTab('pie')}
+                    className={`px-3 py-1.5 rounded-md text-xs font-medium transition-all flex items-center gap-1.5 ${
+                      vizTab === 'pie' 
+                        ? 'bg-blue-600 text-white' 
+                        : 'text-gray-400 hover:text-gray-300'
+                    }`}
+                  >
+                    <PieChart className="w-3.5 h-3.5" />
+                    Pie
+                  </button>
+                  <button
+                    onClick={() => setVizTab('line')}
+                    className={`px-3 py-1.5 rounded-md text-xs font-medium transition-all flex items-center gap-1.5 ${
+                      vizTab === 'line' 
+                        ? 'bg-blue-600 text-white' 
+                        : 'text-gray-400 hover:text-gray-300'
+                    }`}
+                  >
+                    <LineChart className="w-3.5 h-3.5" />
+                    Line
+                  </button>
+                </>
+              )}
+            </div>
+            
+            <button
+              onClick={vizTab === 'table' ? downloadCSV : downloadChart}
+              className="ml-auto px-3 py-1.5 bg-green-600 hover:bg-green-700 rounded-lg text-xs font-medium text-white transition-colors flex items-center gap-1.5"
+            >
+              <Download className="w-3.5 h-3.5" />
+              Download {vizTab === 'table' ? 'CSV' : 'PNG'}
+            </button>
+          </div>
         </div>
 
-        <div className="flex-1 p-6 overflow-auto">
-          {type === 'pie' && (
-            <ResponsiveContainer width="100%" height="100%">
-              <RePieChart>
-                <Pie
-                  data={chartData}
-                  cx="50%"
-                  cy="50%"
-                  labelLine={false}
-                  label={({ name, percent }) => `${name} (${(percent * 100).toFixed(0)}%)`}
-                  outerRadius={120}
-                  fill="#8884d8"
-                  dataKey="value"
-                >
-                  {chartData.map((entry, index) => (
-                    <Cell key={`cell-${index}`} fill={COLORS[index % COLORS.length]} />
-                  ))}
-                </Pie>
-                <Tooltip />
-                <Legend />
-              </RePieChart>
-            </ResponsiveContainer>
-          )}
-
-          {type === 'bar' && (
-            <ResponsiveContainer width="100%" height="100%">
-              <BarChart data={chartData}>
-                <CartesianGrid strokeDasharray="3 3" stroke="#374151" />
-                <XAxis dataKey="name" stroke="#9ca3af" />
-                <YAxis stroke="#9ca3af" />
-                <Tooltip contentStyle={{ backgroundColor: '#1f2937', border: '1px solid #374151' }} />
-                <Legend />
-                <Bar dataKey="value" fill="#3b82f6" />
-              </BarChart>
-            </ResponsiveContainer>
-          )}
-
-          {type === 'line' && (
-            <ResponsiveContainer width="100%" height="100%">
-              <ReLineChart data={chartData}>
-                <CartesianGrid strokeDasharray="3 3" stroke="#374151" />
-                <XAxis dataKey="name" stroke="#9ca3af" />
-                <YAxis stroke="#9ca3af" />
-                <Tooltip contentStyle={{ backgroundColor: '#1f2937', border: '1px solid #374151' }} />
-                <Legend />
-                <Line type="monotone" dataKey="value" stroke="#10b981" strokeWidth={2} />
-              </ReLineChart>
-            </ResponsiveContainer>
-          )}
-
-          {type === 'table' && (
+        <div className="flex-1 p-6 overflow-auto" ref={chartRef}>
+          {vizTab === 'table' && (
             <div className="overflow-auto h-full">
               <table className="w-full border-collapse">
                 <thead>
@@ -513,12 +851,88 @@ function App() {
             </div>
           )}
 
-          <div className="mt-6 grid grid-cols-2 gap-4">
-            <div className="bg-gray-900/50 border border-gray-700 p-4 rounded-lg">
+          {vizTab === 'bar' && canShowCharts && (
+            <ResponsiveContainer width="100%" height="100%">
+              <BarChart data={chartData}>
+                <CartesianGrid strokeDasharray="3 3" stroke="#374151" />
+                <XAxis dataKey="name" stroke="#9ca3af" />
+                <YAxis stroke="#9ca3af" />
+                <Tooltip 
+                  contentStyle={{ 
+                    backgroundColor: '#1f2937', 
+                    border: '1px solid #374151',
+                    borderRadius: '8px'
+                  }} 
+                />
+                <Legend />
+                <Bar dataKey="value" fill="#3b82f6" radius={[8, 8, 0, 0]} />
+              </BarChart>
+            </ResponsiveContainer>
+          )}
+
+          {vizTab === 'pie' && canShowCharts && (
+            <ResponsiveContainer width="100%" height="100%">
+              <RePieChart>
+                <Pie
+                  data={chartData}
+                  cx="50%"
+                  cy="50%"
+                  labelLine={false}
+                  label={({ name, percent }) => `${name} (${(percent * 100).toFixed(0)}%)`}
+                  outerRadius={140}
+                  fill="#8884d8"
+                  dataKey="value"
+                >
+                  {chartData.map((entry, index) => (
+                    <Cell key={`cell-${index}`} fill={COLORS[index % COLORS.length]} />
+                  ))}
+                </Pie>
+                <Tooltip 
+                  contentStyle={{ 
+                    backgroundColor: '#1f2937', 
+                    border: '1px solid #374151',
+                    borderRadius: '8px'
+                  }} 
+                />
+                <Legend />
+              </RePieChart>
+            </ResponsiveContainer>
+          )}
+
+          {vizTab === 'line' && canShowCharts && (
+            <ResponsiveContainer width="100%" height="100%">
+              <ReLineChart data={chartData}>
+                <CartesianGrid strokeDasharray="3 3" stroke="#374151" />
+                <XAxis dataKey="name" stroke="#9ca3af" />
+                <YAxis stroke="#9ca3af" />
+                <Tooltip 
+                  contentStyle={{ 
+                    backgroundColor: '#1f2937', 
+                    border: '1px solid #374151',
+                    borderRadius: '8px'
+                  }} 
+                />
+                <Legend />
+                <Line 
+                  type="monotone" 
+                  dataKey="value" 
+                  stroke="#10b981" 
+                  strokeWidth={3}
+                  dot={{ fill: '#10b981', r: 5 }}
+                  activeDot={{ r: 7 }}
+                />
+              </ReLineChart>
+            </ResponsiveContainer>
+          )}
+        </div>
+
+        <div className="px-6 py-4 border-t border-gray-700">
+          <div className="grid grid-cols-2 gap-4">
+            <div className="bg-gray-900/50 border border-gray-700 p-3 rounded-lg">
               <div className="text-xs text-gray-400 mb-1">Total Records</div>
               <div className="text-2xl font-bold text-white">{data.length}</div>
             </div>
-            <div className="bg-gray-900/50 border border-gray-700 p-4 rounded-lg">
+            <div className="bg-gray-900/50 border border-gray-700 p-3 rounded-lg">
               <div className="text-xs text-gray-400 mb-1">Fields</div>
               <div className="text-2xl font-bold text-white">{columns.length}</div>
             </div>
@@ -781,7 +1195,31 @@ function App() {
 
   return (
     <div className="h-screen bg-gradient-to-br from-gray-900 via-gray-800 to-gray-900 flex flex-col">
-      {/* Header */}
+      {showERDiagram && (
+        <div className="fixed inset-0 bg-black/80 backdrop-blur-sm z-50 flex items-center justify-center p-4">
+          <div className="w-[95%] h-[95%] bg-gray-900 rounded-2xl border border-gray-700 overflow-hidden flex flex-col shadow-2xl">
+            <div className="px-6 py-4 border-b border-gray-700 flex items-center justify-between bg-gray-800">
+              <div className="flex items-center gap-3">
+                <Network className="w-6 h-6 text-blue-400" />
+                <div>
+                  <h2 className="text-lg font-bold text-white">Entity Relationship Diagram</h2>
+                  <p className="text-xs text-gray-400">{dbInfo?.name} - {dbInfo?.type}</p>
+                </div>
+              </div>
+              <button
+                onClick={() => setShowERDiagram(false)}
+                className="p-2 hover:bg-gray-700 rounded-lg transition-colors"
+              >
+                <X className="w-5 h-5 text-gray-400" />
+              </button>
+            </div>
+            <div className="flex-1 overflow-hidden">
+              <ERDiagramCanvas dbInfo={schemaInfo} isOpen={showERDiagram} />
+            </div>
+          </div>
+        </div>
+      )}
+
       <div className="bg-gray-800/80 backdrop-blur-xl border-b border-gray-700 shadow-2xl z-10">
         <div className="px-6 py-4">
           <div className="flex items-center justify-between">
@@ -830,12 +1268,9 @@ function App() {
         </div>
       </div>
 
-      {/* Main Content Area */}
       <div className="flex-1 flex overflow-hidden">
-        {/* Schema Explorer Sidebar */}
         {renderSchemaExplorer()}
 
-        {/* Chat Area */}
         <div className={`${activeVisualization ? 'w-1/2' : 'flex-1'} flex flex-col transition-all duration-300`}>
           <div className="flex-1 overflow-y-auto">
             <div className="max-w-4xl mx-auto px-6 py-6">
@@ -949,7 +1384,6 @@ function App() {
             </div>
           </div>
 
-          {/* Input */}
           <div className="border-t border-gray-700 bg-gray-800/80 p-4">
             <div className="max-w-4xl mx-auto flex gap-2">
               <input
@@ -972,7 +1406,6 @@ function App() {
           </div>
         </div>
 
-        {/* Visualization Panel */}
         {activeVisualization && (
           <div className="w-1/2">
             {renderVisualization()}
