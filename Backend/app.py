@@ -3,10 +3,12 @@ from flask_cors import CORS
 import psycopg2
 import mysql.connector
 import sqlite3
+from pymongo import MongoClient
 import uuid
 import google.generativeai as genai
 import os
 from datetime import datetime
+import json
 
 app = Flask(__name__)
 CORS(app)
@@ -41,6 +43,27 @@ def get_database_connection(config):
             )
         elif db_type == 'sqlite':
             conn = sqlite3.connect(config['database'])
+        elif db_type == 'mongodb':
+            # MongoDB connection string
+            if config.get('connectionString'):
+                # Cloud MongoDB (connection string provided)
+                conn = MongoClient(config['connectionString'])
+            else:
+                # Local MongoDB
+                if config.get('username') and config.get('password'):
+                    conn = MongoClient(
+                        host=config['host'],
+                        port=int(config['port']),
+                        username=config['username'],
+                        password=config['password']
+                    )
+                else:
+                    conn = MongoClient(
+                        host=config['host'],
+                        port=int(config['port'])
+                    )
+            # Test connection
+            conn.server_info()
         else:
             raise ValueError(f"Unsupported database type: {db_type}")
         
@@ -48,9 +71,8 @@ def get_database_connection(config):
     except Exception as e:
         raise Exception(f"Database connection failed: {str(e)}")
 
-def get_database_schema(conn, db_type):
+def get_database_schema(conn, db_type, db_name=None):
     """Extract database schema information"""
-    cursor = conn.cursor()
     schema_info = {
         'tables': [],
         'columns': {},
@@ -58,8 +80,32 @@ def get_database_schema(conn, db_type):
     }
     
     try:
-        if db_type == 'postgresql':
-            # Get all tables
+        if db_type == 'mongodb':
+            db = conn[db_name]
+            collections = db.list_collection_names()
+            schema_info['tables'] = collections
+            
+            for collection in collections:
+                # Get sample document to infer schema
+                sample_doc = db[collection].find_one()
+                if sample_doc:
+                    schema_info['columns'][collection] = [
+                        {'name': key, 'type': type(value).__name__} 
+                        for key, value in sample_doc.items()
+                    ]
+                    # Get sample data (first 3 documents)
+                    samples = list(db[collection].find().limit(3))
+                    # Convert ObjectId to string
+                    for doc in samples:
+                        if '_id' in doc:
+                            doc['_id'] = str(doc['_id'])
+                    schema_info['sample_data'][collection] = samples
+                else:
+                    schema_info['columns'][collection] = []
+                    schema_info['sample_data'][collection] = []
+        
+        elif db_type == 'postgresql':
+            cursor = conn.cursor()
             cursor.execute("""
                 SELECT table_name 
                 FROM information_schema.tables 
@@ -67,7 +113,6 @@ def get_database_schema(conn, db_type):
             """)
             tables = [row[0] for row in cursor.fetchall()]
             
-            # Get columns for each table
             for table in tables:
                 cursor.execute(f"""
                     SELECT column_name, data_type 
@@ -79,14 +124,15 @@ def get_database_schema(conn, db_type):
                     {'name': col[0], 'type': col[1]} for col in columns
                 ]
                 
-                # Get sample data (first 3 rows)
                 cursor.execute(f"SELECT * FROM {table} LIMIT 3")
                 sample = cursor.fetchall()
                 schema_info['sample_data'][table] = sample
             
             schema_info['tables'] = tables
+            cursor.close()
             
         elif db_type == 'mysql':
+            cursor = conn.cursor()
             cursor.execute("SHOW TABLES")
             tables = [row[0] for row in cursor.fetchall()]
             
@@ -102,8 +148,10 @@ def get_database_schema(conn, db_type):
                 schema_info['sample_data'][table] = sample
             
             schema_info['tables'] = tables
+            cursor.close()
             
         elif db_type == 'sqlite':
+            cursor = conn.cursor()
             cursor.execute("SELECT name FROM sqlite_master WHERE type='table'")
             tables = [row[0] for row in cursor.fetchall()]
             
@@ -119,29 +167,55 @@ def get_database_schema(conn, db_type):
                 schema_info['sample_data'][table] = sample
             
             schema_info['tables'] = tables
+            cursor.close()
         
         return schema_info
     except Exception as e:
         print(f"Error getting schema: {str(e)}")
         return schema_info
-    finally:
-        cursor.close()
 
-def generate_sql_with_gemini(nl_query, schema_info, db_type):
-    """Use Gemini AI to generate SQL query"""
+def generate_query_with_gemini(nl_query, schema_info, db_type):
+    """Use Gemini AI to generate query"""
     
     # Format schema for prompt
     schema_text = f"Database Type: {db_type}\n\n"
-    schema_text += "Tables and Columns:\n"
     
-    for table in schema_info['tables']:
-        schema_text += f"\nTable: {table}\n"
-        schema_text += "Columns:\n"
-        for col in schema_info['columns'][table]:
-            schema_text += f"  - {col['name']} ({col['type']})\n"
+    if db_type == 'mongodb':
+        schema_text += "Collections and Fields:\n"
+        for collection in schema_info['tables']:
+            schema_text += f"\nCollection: {collection}\n"
+            schema_text += "Fields:\n"
+            for col in schema_info['columns'].get(collection, []):
+                schema_text += f"  - {col['name']} ({col['type']})\n"
+    else:
+        schema_text += "Tables and Columns:\n"
+        for table in schema_info['tables']:
+            schema_text += f"\nTable: {table}\n"
+            schema_text += "Columns:\n"
+            for col in schema_info['columns'][table]:
+                schema_text += f"  - {col['name']} ({col['type']})\n"
     
     # Create prompt for Gemini
-    prompt = f"""You are a SQL expert. Convert the following natural language query into a SQL query.
+    if db_type == 'mongodb':
+        prompt = f"""You are a MongoDB expert. Convert the following natural language query into a MongoDB query.
+
+Database Schema:
+{schema_text}
+
+Natural Language Query: {nl_query}
+
+Instructions:
+1. Generate ONLY the MongoDB query as a Python dictionary, no explanations
+2. Use proper MongoDB query syntax
+3. Include appropriate filters, projections, and aggregations as needed
+4. Use limit(100) to avoid large result sets
+5. Do not include markdown formatting or code blocks
+6. Return only the query dictionary that can be used with PyMongo
+7. Format as: {{"collection": "collection_name", "operation": "find/aggregate", "query": {{...}}, "options": {{...}}}}
+
+MongoDB Query:"""
+    else:
+        prompt = f"""You are a SQL expert. Convert the following natural language query into a SQL query.
 
 Database Schema:
 {schema_text}
@@ -161,66 +235,110 @@ SQL Query:"""
     try:
         model = genai.GenerativeModel('gemini-2.0-flash-exp')
         response = model.generate_content(prompt)
-        sql_query = response.text.strip()
+        query = response.text.strip()
         
         # Clean up the response
-        sql_query = sql_query.replace('```sql', '').replace('```', '').strip()
+        query = query.replace('```sql', '').replace('```python', '').replace('```json', '').replace('```', '').strip()
         
-        return sql_query
+        return query
     except Exception as e:
         raise Exception(f"Gemini AI error: {str(e)}")
 
-def execute_query(conn, sql_query, db_type):
-    """Execute SQL query and return results"""
-    cursor = conn.cursor()
+def execute_query(conn, query, db_type, db_name=None):
+    """Execute query and return results"""
     
     try:
-        cursor.execute(sql_query)
+        if db_type == 'mongodb':
+            db = conn[db_name]
+            
+            # Parse the query
+            try:
+                query_dict = eval(query) if isinstance(query, str) else query
+            except:
+                # If it's a simple query string, try to execute it directly
+                query_dict = {"collection": schema_info['tables'][0], "operation": "find", "query": {}}
+            
+            collection_name = query_dict.get('collection')
+            operation = query_dict.get('operation', 'find')
+            query_filter = query_dict.get('query', {})
+            options = query_dict.get('options', {})
+            
+            collection = db[collection_name]
+            
+            if operation == 'find':
+                cursor = collection.find(query_filter, **options).limit(100)
+                results = list(cursor)
+            elif operation == 'aggregate':
+                pipeline = query_dict.get('pipeline', [])
+                results = list(collection.aggregate(pipeline))
+            else:
+                results = list(collection.find(query_filter).limit(100))
+            
+            # Convert ObjectId to string
+            for doc in results:
+                if '_id' in doc:
+                    doc['_id'] = str(doc['_id'])
+                # Convert other non-serializable types
+                for key, value in doc.items():
+                    if not isinstance(value, (str, int, float, bool, list, dict, type(None))):
+                        doc[key] = str(value)
+            
+            return results
         
-        # Get column names
-        if db_type in ['postgresql', 'sqlite']:
+        else:
+            cursor = conn.cursor()
+            cursor.execute(query)
+            
+            # Get column names
             columns = [desc[0] for desc in cursor.description]
-        else:  # mysql
-            columns = [desc[0] for desc in cursor.description]
-        
-        # Fetch results
-        rows = cursor.fetchall()
-        
-        # Convert to list of dictionaries
-        results = []
-        for row in rows:
-            row_dict = {}
-            for i, col in enumerate(columns):
-                value = row[i]
-                # Convert datetime objects to string
-                if isinstance(value, datetime):
-                    value = value.isoformat()
-                row_dict[col] = value
-            results.append(row_dict)
-        
-        return results
+            
+            # Fetch results
+            rows = cursor.fetchall()
+            
+            # Convert to list of dictionaries
+            results = []
+            for row in rows:
+                row_dict = {}
+                for i, col in enumerate(columns):
+                    value = row[i]
+                    # Convert datetime objects to string
+                    if isinstance(value, datetime):
+                        value = value.isoformat()
+                    row_dict[col] = value
+                results.append(row_dict)
+            
+            cursor.close()
+            return results
+            
     except Exception as e:
         raise Exception(f"Query execution error: {str(e)}")
-    finally:
-        cursor.close()
 
 @app.route('/api/db/connect', methods=['POST'])
 def connect_database():
     """Connect to user's database"""
     try:
         config = request.json
+        db_type = config.get('dbType', 'postgresql')
         
-        # Validate required fields
-        required_fields = ['host', 'port', 'database', 'username', 'password']
-        for field in required_fields:
-            if field not in config:
-                return jsonify({'error': f'Missing required field: {field}'}), 400
+        # Validate required fields based on database type
+        if db_type == 'mongodb':
+            if not config.get('connectionString'):
+                # Local MongoDB
+                required_fields = ['host', 'port', 'database']
+                for field in required_fields:
+                    if field not in config or not config[field]:
+                        return jsonify({'error': f'Missing required field: {field}'}), 400
+        else:
+            required_fields = ['host', 'port', 'database', 'username', 'password']
+            for field in required_fields:
+                if field not in config or not config[field]:
+                    return jsonify({'error': f'Missing required field: {field}'}), 400
         
         # Create database connection
         conn, db_type = get_database_connection(config)
         
         # Get database schema
-        schema_info = get_database_schema(conn, db_type)
+        schema_info = get_database_schema(conn, db_type, config.get('database'))
         
         # Generate unique session ID
         session_id = str(uuid.uuid4())
@@ -230,15 +348,16 @@ def connect_database():
             'connection': conn,
             'db_type': db_type,
             'schema': schema_info,
-            'database': config['database'],
+            'database': config.get('database'),
             'connected_at': datetime.now().isoformat()
         }
         
         return jsonify({
             'success': True,
             'session_id': session_id,
-            'message': f'Successfully connected to {config["database"]}',
-            'tables': schema_info['tables']
+            'message': f'Successfully connected to {config.get("database")}',
+            'tables': schema_info['tables'],
+            'db_type': db_type
         })
         
     except Exception as e:
@@ -263,18 +382,20 @@ def execute_nl_query():
         conn = session['connection']
         db_type = session['db_type']
         schema_info = session['schema']
+        db_name = session['database']
         
-        # Generate SQL using Gemini AI
-        sql_query = generate_sql_with_gemini(nl_query, schema_info, db_type)
+        # Generate query using Gemini AI
+        query = generate_query_with_gemini(nl_query, schema_info, db_type)
         
-        # Execute the generated SQL
-        results = execute_query(conn, sql_query, db_type)
+        # Execute the generated query
+        results = execute_query(conn, query, db_type, db_name)
         
         return jsonify({
             'success': True,
-            'sql_query': sql_query,
+            'query': query,
             'data': results,
-            'row_count': len(results)
+            'row_count': len(results),
+            'db_type': db_type
         })
         
     except Exception as e:
@@ -289,7 +410,8 @@ def disconnect_database():
         
         if session_id in active_connections:
             conn = active_connections[session_id]['connection']
-            conn.close()
+            if hasattr(conn, 'close'):
+                conn.close()
             del active_connections[session_id]
             return jsonify({'success': True, 'message': 'Disconnected successfully'})
         
