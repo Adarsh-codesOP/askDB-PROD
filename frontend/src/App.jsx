@@ -243,20 +243,111 @@ function App() {
     navigator.clipboard.writeText(text);
   };
 
+  // Function to download table data as CSV
+  const downloadCSV = (data) => {
+    if (!data || data.length === 0) return;
+    
+    const columns = Object.keys(data[0]);
+    const csvHeader = columns.join(',');
+    const csvRows = data.map(row => 
+      columns.map(col => {
+        const value = row[col] !== null && row[col] !== undefined ? String(row[col]) : '';
+        // Escape quotes and wrap in quotes if contains comma or newline
+        return value.includes(',') || value.includes('\n') || value.includes('"') 
+          ? `"${value.replace(/"/g, '""')}"` 
+          : value;
+      }).join(',')
+    );
+    
+    const csvContent = [csvHeader, ...csvRows].join('\n');
+    const blob = new Blob([csvContent], { type: 'text/csv;charset=utf-8;' });
+    const url = URL.createObjectURL(blob);
+    const link = document.createElement('a');
+    
+    link.setAttribute('href', url);
+    link.setAttribute('download', `query_results_${new Date().toISOString().slice(0,10)}.csv`);
+    link.style.display = 'none';
+    
+    document.body.appendChild(link);
+    link.click();
+    document.body.removeChild(link);
+  };
+
+  // Function to download chart as PNG
+  const downloadChartAsPNG = () => {
+    if (!activeVisualization) return;
+    
+    const chartContainer = document.querySelector('.recharts-responsive-container');
+    if (!chartContainer) return;
+    
+    // Use html2canvas to capture the chart
+    import('html2canvas').then(html2canvas => {
+      html2canvas.default(chartContainer).then(canvas => {
+        const url = canvas.toDataURL('image/png');
+        const link = document.createElement('a');
+        
+        link.setAttribute('href', url);
+        link.setAttribute('download', `chart_${activeVisualization.type}_${new Date().toISOString().slice(0,10)}.png`);
+        link.style.display = 'none';
+        
+        document.body.appendChild(link);
+        link.click();
+        document.body.removeChild(link);
+      });
+    }).catch(err => {
+      console.error('Error generating chart image:', err);
+      alert('Failed to download chart. Please try again.');
+    });
+  };
+
   const renderVisualization = () => {
     if (!activeVisualization || !activeVisualization.data.length) return null;
 
     const { type, data } = activeVisualization;
     const columns = Object.keys(data[0]);
     
-    // Find label and value columns
-    const valueCol = columns.find(col => data.every(row => typeof row[col] === 'number'));
-    const labelCol = columns.find(col => col !== valueCol);
-
-    const chartData = data.map(row => ({
-      name: row[labelCol] || 'Unknown',
-      value: row[valueCol] || 0
-    }));
+    // Improved data processing for charts
+    // Find numeric columns (potential value columns)
+    const numericCols = columns.filter(col => 
+      data.some(row => typeof row[col] === 'number' || !isNaN(parseFloat(row[col])))
+    );
+    
+    // Find potential label columns (non-numeric or date-like)
+    const potentialLabelCols = columns.filter(col => !numericCols.includes(col) || 
+      (numericCols.includes(col) && data.some(row => isNaN(parseFloat(row[col]))))
+    );
+    
+    // Select the best columns for visualization
+    let valueCol, labelCol;
+    
+    // If we have both numeric and non-numeric columns
+    if (numericCols.length > 0 && potentialLabelCols.length > 0) {
+      valueCol = numericCols[0]; // Take first numeric column
+      labelCol = potentialLabelCols[0]; // Take first non-numeric column
+    } 
+    // If we only have numeric columns
+    else if (numericCols.length > 1) {
+      valueCol = numericCols[0];
+      labelCol = numericCols[1];
+    }
+    // Fallback if we can't determine good columns
+    else {
+      valueCol = columns[1] || columns[0];
+      labelCol = columns[0];
+    }
+    
+    // Create properly formatted chart data
+    const chartData = data.map(row => {
+      // Convert string numbers to actual numbers
+      const value = typeof row[valueCol] === 'number' ? 
+        row[valueCol] : 
+        (row[valueCol] && !isNaN(parseFloat(row[valueCol])) ? parseFloat(row[valueCol]) : 0);
+      
+      return {
+        name: row[labelCol] !== undefined && row[labelCol] !== null ? String(row[labelCol]) : 'Unknown',
+        value: value
+      };
+    });
 
     return (
       <div className="h-full flex flex-col bg-gray-800/50 backdrop-blur-sm border-l border-gray-700">
@@ -272,12 +363,74 @@ function App() {
               <p className="text-xs text-gray-400">{data.length} data points</p>
             </div>
           </div>
-          <button
-            onClick={() => setActiveVisualization(null)}
-            className="p-2 hover:bg-gray-700 rounded-lg transition-colors"
-          >
-            <X className="w-4 h-4 text-gray-400" />
-          </button>
+          <div className="flex items-center gap-2">
+            {/* Chart Type Selection */}
+            <div className="flex bg-gray-900 rounded-lg p-1 mr-2">
+              <button
+                onClick={() => setActiveVisualization({...activeVisualization, type: 'table'})}
+                className={`p-1.5 rounded-md ${type === 'table' ? 'bg-gray-700 text-white' : 'text-gray-400 hover:text-white hover:bg-gray-800'}`}
+                title="Table View"
+              >
+                <Database className="w-4 h-4" />
+              </button>
+              <button
+                onClick={() => setActiveVisualization({...activeVisualization, type: 'bar'})}
+                className={`p-1.5 rounded-md ${type === 'bar' ? 'bg-gray-700 text-white' : 'text-gray-400 hover:text-white hover:bg-gray-800'}`}
+                title="Bar Chart"
+              >
+                <BarChart3 className="w-4 h-4" />
+              </button>
+              <button
+                onClick={() => setActiveVisualization({...activeVisualization, type: 'line'})}
+                className={`p-1.5 rounded-md ${type === 'line' ? 'bg-gray-700 text-white' : 'text-gray-400 hover:text-white hover:bg-gray-800'}`}
+                title="Line Chart"
+              >
+                <LineChart className="w-4 h-4" />
+              </button>
+              <button
+                onClick={() => setActiveVisualization({...activeVisualization, type: 'pie'})}
+                className={`p-1.5 rounded-md ${type === 'pie' ? 'bg-gray-700 text-white' : 'text-gray-400 hover:text-white hover:bg-gray-800'}`}
+                title="Pie Chart"
+              >
+                <PieChart className="w-4 h-4" />
+              </button>
+            </div>
+            
+            {/* Download Options */}
+            {type === 'table' ? (
+              <button
+                onClick={() => downloadCSV(data)}
+                className="p-1.5 text-gray-400 hover:text-white hover:bg-gray-700 rounded-md transition-colors"
+                title="Download CSV"
+              >
+                <svg xmlns="http://www.w3.org/2000/svg" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
+                  <path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"></path>
+                  <polyline points="7 10 12 15 17 10"></polyline>
+                  <line x1="12" y1="15" x2="12" y2="3"></line>
+                </svg>
+              </button>
+            ) : (
+              <button
+                onClick={() => downloadChartAsPNG()}
+                className="p-1.5 text-gray-400 hover:text-white hover:bg-gray-700 rounded-md transition-colors"
+                title="Download PNG"
+              >
+                <svg xmlns="http://www.w3.org/2000/svg" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
+                  <path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"></path>
+                  <polyline points="7 10 12 15 17 10"></polyline>
+                  <line x1="12" y1="15" x2="12" y2="3"></line>
+                </svg>
+              </button>
+            )}
+            
+            <button
+              onClick={() => setActiveVisualization(null)}
+              className="p-1.5 text-gray-400 hover:text-white hover:bg-gray-700 rounded-md transition-colors"
+              title="Close"
+            >
+              <X className="w-4 h-4" />
+            </button>
+          </div>
         </div>
 
         {/* Visualization Content */}
@@ -290,43 +443,109 @@ function App() {
                   cx="50%"
                   cy="50%"
                   labelLine={false}
-                  label={({ name, percent }) => `${name} (${(percent * 100).toFixed(0)}%)`}
+                  label={({ name, percent }) => {
+                    // Truncate long labels
+                    const displayName = name.length > 15 ? name.substring(0, 12) + '...' : name;
+                    return `${displayName} (${(percent * 100).toFixed(0)}%)`;
+                  }}
                   outerRadius={120}
                   fill="#8884d8"
                   dataKey="value"
+                  isAnimationActive={true}
+                  animationDuration={800}
                 >
                   {chartData.map((entry, index) => (
                     <Cell key={`cell-${index}`} fill={COLORS[index % COLORS.length]} />
                   ))}
                 </Pie>
-                <Tooltip />
-                <Legend />
+                <Tooltip 
+                  formatter={(value) => [`${value}`, 'Value']}
+                  contentStyle={{ backgroundColor: '#1f2937', border: '1px solid #374151', borderRadius: '4px' }}
+                />
+                <Legend 
+                  layout="horizontal" 
+                  verticalAlign="bottom" 
+                  align="center"
+                  formatter={(value) => {
+                    // Truncate long legend items
+                    return value.length > 20 ? value.substring(0, 17) + '...' : value;
+                  }}
+                />
               </RePieChart>
             </ResponsiveContainer>
           )}
 
           {type === 'bar' && (
             <ResponsiveContainer width="100%" height="100%">
-              <BarChart data={chartData}>
+              <BarChart 
+                data={chartData}
+                margin={{ top: 20, right: 30, left: 20, bottom: 60 }}
+              >
                 <CartesianGrid strokeDasharray="3 3" stroke="#374151" />
-                <XAxis dataKey="name" stroke="#9ca3af" />
-                <YAxis stroke="#9ca3af" />
-                <Tooltip contentStyle={{ backgroundColor: '#1f2937', border: '1px solid #374151' }} />
+                <XAxis 
+                  dataKey="name" 
+                  stroke="#9ca3af"
+                  angle={-45}
+                  textAnchor="end"
+                  height={80}
+                  tick={{ fontSize: 12 }}
+                  tickFormatter={(value) => value.length > 15 ? value.substring(0, 12) + '...' : value}
+                />
+                <YAxis 
+                  stroke="#9ca3af"
+                  tickFormatter={(value) => value.toLocaleString()}
+                />
+                <Tooltip 
+                  formatter={(value) => [value.toLocaleString(), 'Value']}
+                  contentStyle={{ backgroundColor: '#1f2937', border: '1px solid #374151', borderRadius: '4px' }}
+                />
                 <Legend />
-                <Bar dataKey="value" fill="#3b82f6" />
+                <Bar 
+                  dataKey="value" 
+                  fill="#3b82f6"
+                  isAnimationActive={true}
+                  animationDuration={800}
+                  radius={[4, 4, 0, 0]}
+                />
               </BarChart>
             </ResponsiveContainer>
           )}
 
           {type === 'line' && (
             <ResponsiveContainer width="100%" height="100%">
-              <ReLineChart data={chartData}>
+              <ReLineChart 
+                data={chartData}
+                margin={{ top: 20, right: 30, left: 20, bottom: 60 }}
+              >
                 <CartesianGrid strokeDasharray="3 3" stroke="#374151" />
-                <XAxis dataKey="name" stroke="#9ca3af" />
-                <YAxis stroke="#9ca3af" />
-                <Tooltip contentStyle={{ backgroundColor: '#1f2937', border: '1px solid #374151' }} />
+                <XAxis 
+                  dataKey="name" 
+                  stroke="#9ca3af"
+                  angle={-45}
+                  textAnchor="end"
+                  height={80}
+                  tick={{ fontSize: 12 }}
+                  tickFormatter={(value) => value.length > 15 ? value.substring(0, 12) + '...' : value}
+                />
+                <YAxis 
+                  stroke="#9ca3af"
+                  tickFormatter={(value) => value.toLocaleString()}
+                />
+                <Tooltip 
+                  formatter={(value) => [value.toLocaleString(), 'Value']}
+                  contentStyle={{ backgroundColor: '#1f2937', border: '1px solid #374151', borderRadius: '4px' }}
+                />
                 <Legend />
-                <Line type="monotone" dataKey="value" stroke="#10b981" strokeWidth={2} />
+                <Line 
+                  type="monotone" 
+                  dataKey="value" 
+                  stroke="#10b981" 
+                  strokeWidth={2}
+                  dot={{ stroke: '#10b981', strokeWidth: 2, r: 4, fill: '#1f2937' }}
+                  activeDot={{ r: 6, fill: '#10b981' }}
+                  isAnimationActive={true}
+                  animationDuration={800}
+                />
               </ReLineChart>
             </ResponsiveContainer>
           )}

@@ -1,0 +1,318 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width,initial-scale=1" />
+  <title>ER Diagram Canvas</title>
+  <style>
+    html,body{height:100%;margin:0;font-family:Inter,system-ui,Arial}
+    .toolbar{display:flex;gap:8px;padding:8px;background:#0f172a;color:#fff;align-items:center}
+    .toolbar textarea{width:420px;height:120px;font-family:monospace}
+    .toolbar button{padding:8px 12px;border-radius:6px;border:none;background:#06b6d4;color:#062023;cursor:pointer}
+    .toolbar small{color:#9aa6b2}
+    #canvasWrap{position:relative;height:calc(100% - 144px);background:#0b1220}
+    canvas{width:100%;height:100%;display:block}
+    .hint{position:absolute;right:8px;bottom:8px;background:rgba(0,0,0,0.45);color:#ddd;padding:8px;border-radius:6px;font-size:13px}
+  </style>
+</head>
+<body>
+  <div class="toolbar">
+    <div style="display:flex;flex-direction:column">
+      <small>Paste JSON schema (tables, columns, foreign_keys)</small>
+      <textarea id="schemaJson">{
+  "tables": ["users", "orders", "products"],
+  "columns": {
+    "users": [{"name":"id","type":"int"},{"name":"name","type":"text"},{"name":"email","type":"text"}],
+    "orders": [{"name":"id","type":"int"},{"name":"user_id","type":"int"},{"name":"product_id","type":"int"},{"name":"amount","type":"int"}],
+    "products": [{"name":"id","type":"int"},{"name":"title","type":"text"}]
+  },
+  "foreign_keys": [
+    {"from_table":"orders","from_column":"user_id","to_table":"users","to_column":"id"},
+    {"from_table":"orders","from_column":"product_id","to_table":"products","to_column":"id"}
+  ]
+}</textarea>
+    </div>
+    <div style="display:flex;flex-direction:column;gap:6px">
+      <div>
+        <button id="renderBtn">Render ER</button>
+        <button id="autoLayoutBtn">Auto Layout</button>
+        <button id="exportBtn">Export PNG</button>
+      </div>
+      <small>Drag tables to reposition. Scroll to zoom. Right-click to reset pan/zoom.</small>
+    </div>
+  </div>
+
+  <div id="canvasWrap">
+    <canvas id="erCanvas"></canvas>
+    <div class="hint">Drag tables • Wheel to zoom • Right-click reset</div>
+  </div>
+
+<script>
+(function(){
+  const canvas = document.getElementById('erCanvas');
+  const ctx = canvas.getContext('2d');
+  let DPR = window.devicePixelRatio || 1;
+
+  function resize(){
+    canvas.width = canvas.clientWidth * DPR;
+    canvas.height = canvas.clientHeight * DPR;
+    ctx.setTransform(DPR,0,0,DPR,0,0);
+    draw();
+  }
+  window.addEventListener('resize', resize);
+
+  // Model
+  let model = {
+    tables: [],
+    columns: {},
+    foreign_keys: []
+  };
+
+  // Layout/Interaction state
+  let scale = 1; // zoom
+  let pan = {x: 0, y: 0};
+  let isPanning = false;
+  let lastPan = {x:0,y:0};
+
+  let tables = []; // visual objects: {name,x,y,w,h,cols}
+  let dragging = null; // {table,offsetX,offsetY}
+
+  // Utilities
+  function measureTable(table){
+    const padding = 12;
+    const colHeight = 18;
+    const titleHeight = 26;
+    const width = Math.max(160, 14 + Math.max(...(table.cols.map(c=> (c.name+':'+c.type).length)), 10) * 7 );
+    const height = padding*2 + titleHeight + table.cols.length * colHeight;
+    return {w: width, h: height, padding, colHeight, titleHeight};
+  }
+
+  function clear(){ ctx.clearRect(0,0,canvas.clientWidth, canvas.clientHeight); }
+
+  function worldToScreen(pt){ return {x: (pt.x + pan.x)*scale, y: (pt.y + pan.y)*scale}; }
+  function screenToWorld(pt){ return {x: pt.x/scale - pan.x, y: pt.y/scale - pan.y}; }
+
+  function draw(){
+    clear();
+    ctx.save();
+    ctx.scale(scale, scale);
+    ctx.translate(pan.x, pan.y);
+
+    // draw links first
+    ctx.lineWidth = 1/scale;
+    for(const fk of model.foreign_keys){
+      const from = tables.find(t=>t.name===fk.from_table);
+      const to = tables.find(t=>t.name===fk.to_table);
+      if(!from||!to) continue;
+      const fromCenter = {x: from.x + from.w, y: from.y + from.h/2};
+      const toCenter = {x: to.x, y: to.y + to.h/2};
+      drawLink(ctx, fromCenter, toCenter);
+      // draw label for column
+      const mid = {x:(fromCenter.x+toCenter.x)/2, y:(fromCenter.y+toCenter.y)/2};
+      ctx.fillStyle = '#fff';
+      ctx.font = `${12/scale}px Arial`;
+      ctx.fillText(`${fk.from_column} → ${fk.to_column}`, mid.x - 20/scale, mid.y - 6/scale);
+    }
+
+    // draw tables
+    for(const t of tables){
+      drawTable(ctx, t);
+    }
+
+    ctx.restore();
+  }
+
+  function drawLink(ctx, a, b){
+    const cpOffset = Math.max(40, Math.abs(b.x-a.x)/2);
+    ctx.beginPath();
+    ctx.strokeStyle = '#9aa6b2';
+    ctx.moveTo(a.x, a.y);
+    ctx.bezierCurveTo(a.x + cpOffset, a.y, b.x - cpOffset, b.y, b.x, b.y);
+    ctx.stroke();
+    // arrow head at b
+    drawArrow(ctx, a, b);
+  }
+
+  function drawArrow(ctx, a, b){
+    const ang = Math.atan2(b.y - a.y, b.x - a.x);
+    const size = 8/scale;
+    ctx.save();
+    ctx.translate(b.x, b.y);
+    ctx.rotate(ang);
+    ctx.beginPath();
+    ctx.fillStyle = '#c026d3';
+    ctx.moveTo(-size, -size/1.8);
+    ctx.lineTo(0,0);
+    ctx.lineTo(-size, size/1.8);
+    ctx.fill();
+    ctx.restore();
+  }
+
+  function drawTable(ctx, t){
+    // background
+    ctx.fillStyle = '#061021';
+    roundRect(ctx, t.x, t.y, t.w, t.h, 6);
+    ctx.fill();
+
+    // header
+    ctx.fillStyle = '#0ea5a4';
+    ctx.fillRect(t.x, t.y, t.w, t.titleHeight);
+    ctx.fillStyle = '#021014';
+    ctx.font = `${14/scale}px Arial`;
+    ctx.fillText(t.name, t.x + 8, t.y + t.titleHeight - 8);
+
+    // columns
+    ctx.fillStyle = '#fff';
+    ctx.font = `${12/scale}px Arial`;
+    for(let i=0;i<t.cols.length;i++){
+      const y = t.y + t.titleHeight + 8 + i * t.colHeight;
+      ctx.fillText(t.cols[i].name + ' : ' + t.cols[i].type, t.x + 8, y);
+    }
+    // border
+    ctx.strokeStyle = '#334155';
+    ctx.lineWidth = 1/scale;
+    ctx.strokeRect(t.x, t.y, t.w, t.h);
+  }
+
+  function roundRect(ctx, x, y, w, h, r){
+    ctx.beginPath();
+    ctx.moveTo(x+r, y);
+    ctx.arcTo(x+w, y, x+w, y+h, r);
+    ctx.arcTo(x+w, y+h, x, y+h, r);
+    ctx.arcTo(x, y+h, x, y, r);
+    ctx.arcTo(x, y, x+w, y, r);
+    ctx.closePath();
+  }
+
+  // Interaction handlers
+  canvas.addEventListener('mousedown', (ev)=>{
+    const rect = canvas.getBoundingClientRect();
+    const pos = {x: (ev.clientX - rect.left), y: (ev.clientY - rect.top)};
+    const world = screenToWorld(pos);
+    // check table hit (reverse order)
+    for(let i=tables.length-1;i>=0;i--){
+      const t = tables[i];
+      if(world.x >= t.x && world.x <= t.x + t.w && world.y >= t.y && world.y <= t.y + t.h){
+        dragging = {table: t, ox: world.x - t.x, oy: world.y - t.y};
+        // bring to front
+        tables.splice(i,1);
+        tables.push(t);
+        draw();
+        return;
+      }
+    }
+    // start panning with middle button or shift+drag
+    if(ev.button === 1 || ev.shiftKey){
+      isPanning = true; lastPan = {x: ev.clientX, y: ev.clientY};
+    }
+  });
+
+  window.addEventListener('mousemove', (ev)=>{
+    if(dragging){
+      const rect = canvas.getBoundingClientRect();
+      const pos = {x: (ev.clientX - rect.left), y: (ev.clientY - rect.top)};
+      const world = screenToWorld(pos);
+      dragging.table.x = world.x - dragging.ox;
+      dragging.table.y = world.y - dragging.oy;
+      draw();
+    } else if(isPanning){
+      const dx = (ev.clientX - lastPan.x)/scale; const dy = (ev.clientY - lastPan.y)/scale;
+      pan.x += dx; pan.y += dy; lastPan = {x: ev.clientX, y: ev.clientY}; draw();
+    }
+  });
+
+  window.addEventListener('mouseup', ()=>{ dragging=null; isPanning=false; });
+
+  canvas.addEventListener('wheel', (ev)=>{
+    ev.preventDefault();
+    // zoom to cursor
+    const rect = canvas.getBoundingClientRect();
+    const cursor = {x: ev.clientX - rect.left, y: ev.clientY - rect.top};
+    const before = screenToWorld(cursor);
+    const delta = -ev.deltaY * 0.001;
+    const newScale = Math.min(3, Math.max(0.3, scale * (1 + delta)));
+    scale = newScale;
+    const after = screenToWorld(cursor);
+    // adjust pan so the point under cursor stays
+    pan.x += (before.x - after.x); pan.y += (before.y - after.y);
+    draw();
+  }, {passive:false});
+
+  canvas.addEventListener('contextmenu', (ev)=>{ ev.preventDefault(); resetView(); draw(); });
+
+  function resetView(){ scale = 1; pan = {x: 20, y: 20}; }
+  resetView();
+
+  // parse and build visual tables
+  function buildTablesFromModel(){
+    tables = [];
+    const spacingX = 240; const spacingY = 160;
+    let i=0;
+    for(const name of model.tables){
+      const cols = model.columns[name] || [];
+      const t = {name, cols: cols, x: 20 + (i%4)*spacingX, y: 20 + Math.floor(i/4)*spacingY, w:0,h:0};
+      const dims = measureTable({cols: cols, name});
+      t.w = dims.w; t.h = dims.h; t.colHeight = dims.colHeight; t.titleHeight = dims.titleHeight;
+      tables.push(t); i++;
+    }
+    draw();
+  }
+
+  // auto layout (simple force-like horizontal grouping by foreign keys)
+  function autoLayout(){
+    // naive approach: place referenced tables to the right of their targets
+    const positions = {};
+    const baseX = 20; const baseY = 20; const stepX = 260; const stepY = 160;
+    // start with independent tables
+    let level = 0; let placed = new Set();
+
+    function place(name, lvl){
+      if(placed.has(name)) return;
+      placed.add(name);
+      positions[name] = {x: baseX + lvl * stepX, y: baseY + (Object.keys(positions).length%4)*stepY};
+      // place children
+      const children = model.foreign_keys.filter(fk=>fk.to_table===name).map(fk=>fk.from_table);
+      for(const c of children) place(c, lvl+1);
+    }
+
+    // find roots (tables that are not referencing anyone)
+    const referenced = new Set(model.foreign_keys.map(f=>f.from_table));
+    const roots = model.tables.filter(t=> !referenced.has(t));
+    for(const r of roots) place(r,0);
+    // any unplaced tables
+    for(const t of model.tables) if(!placed.has(t)) place(t,0);
+
+    // apply positions to visual tables
+    for(const vt of tables){ if(positions[vt.name]){ vt.x = positions[vt.name].x; vt.y = positions[vt.name].y; }}
+    draw();
+  }
+
+  // Render pipeline
+  function renderFromJson(text){
+    try{
+      const parsed = JSON.parse(text);
+      model.tables = parsed.tables || Object.keys(parsed.columns || {});
+      model.columns = parsed.columns || {};
+      model.foreign_keys = parsed.foreign_keys || [];
+      buildTablesFromModel();
+    }catch(err){ alert('Invalid JSON schema: '+err.message); }
+  }
+
+  // Buttons
+  document.getElementById('renderBtn').addEventListener('click', ()=>{
+    renderFromJson(document.getElementById('schemaJson').value);
+  });
+  document.getElementById('autoLayoutBtn').addEventListener('click', ()=>{ autoLayout(); });
+  document.getElementById('exportBtn').addEventListener('click', ()=>{
+    // export current canvas as PNG
+    const dataURL = canvas.toDataURL('image/png');
+    const a = document.createElement('a'); a.href = dataURL; a.download = 'er-diagram.png'; a.click();
+  });
+
+  // initial render
+  resize();
+  renderFromJson(document.getElementById('schemaJson').value);
+})();
+</script>
+</body>
+</html>
