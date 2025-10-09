@@ -9,10 +9,11 @@ from pymongo import MongoClient
 # Store active database connections
 active_connections = {}
 
+
 def get_database_connection(config):
     """Create database connection based on type"""
     db_type = config.get('dbType', 'postgresql')
-    
+
     try:
         if db_type == 'postgresql':
             conn = psycopg2.connect(
@@ -22,6 +23,7 @@ def get_database_connection(config):
                 user=config['username'],
                 password=config['password']
             )
+
         elif db_type == 'mysql':
             conn = mysql.connector.connect(
                 host=config['host'],
@@ -30,8 +32,10 @@ def get_database_connection(config):
                 user=config['username'],
                 password=config['password']
             )
+
         elif db_type == 'sqlite':
             conn = sqlite3.connect(config['database'])
+
         elif db_type == 'mongodb':
             # MongoDB connection string
             if config.get('connectionString'):
@@ -51,11 +55,13 @@ def get_database_connection(config):
                         host=config['host'],
                         port=int(config['port'])
                     )
-            # Test connection
+            # Test MongoDB connection
             conn.server_info()
+
         else:
             raise ValueError(f"Unsupported database type: {db_type}")
-        
+
         return conn, db_type
+
     except Exception as e:
         raise Exception(f"Database connection failed: {str(e)}")

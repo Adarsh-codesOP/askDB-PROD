@@ -101,6 +101,7 @@ def get_database_schema(conn, db_type, db_name=None):
             cursor.close()
         
         return schema_info
+
     except Exception as e:
         print(f"Error getting schema: {str(e)}")
         return schema_info
