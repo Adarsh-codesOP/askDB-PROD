@@ -18,8 +18,8 @@ api = Blueprint('api', __name__)
 def health_check():
     """Health check endpoint"""
     return jsonify({
-        'status': 'ok',
-        'message': 'API is running'
+        'status': 'healthy',
+        'active_sessions': len(active_connections)
     })
 
 @api.route('/db/connect', methods=['POST'])
@@ -79,45 +79,47 @@ def connect_database():
             'message': f'Successfully connected to {config.get("database")}',
             'tables': schema_info['tables'],
             'db_type': db_type,
-            'suggestions': suggestions,
-            'schema_info': schema_info
+            'suggestions': suggestions
         })
         
     except Exception as e:
         return jsonify({'error': str(e)}), 400
 
+@api.route('/db/schema', methods=['POST'])
+def get_schema():
+    """Get full database schema details"""
+    try:
+        data = request.json
+        session_id = data.get('session_id')
+        
+        if not session_id or session_id not in active_connections:
+            return jsonify({'error': 'Invalid or expired session'}), 401
+        
+        session = active_connections[session_id]
+        
+        return jsonify({
+            'success': True,
+            'schema': session['schema']
+        })
+        
+    except Exception as e:
+        return jsonify({'error': str(e)}), 500
+
 @api.route('/db/schema/<session_id>', methods=['GET'])
-def get_schema(session_id):
-    """Get schema for a database connection"""
+def get_schema_by_id(session_id):
+    """Get schema for a database connection (GET method for backwards compatibility)"""
     try:
         if session_id not in active_connections:
             return jsonify({'error': 'Invalid session ID'}), 404
         
         conn_info = active_connections[session_id]
         
-        # Return the cached schema
-        if 'schema' in conn_info:
-            return jsonify({
-                'success': True,
-                'schema': conn_info['schema'],
-                'db_type': conn_info['db_type']
-            })
-        
-        # If schema not cached, fetch it
-        conn = conn_info['connection']
-        db_type = conn_info['db_type']
-        db_name = conn_info.get('database')
-        
-        schema = get_database_schema(conn, db_type, db_name)
-        
-        # Cache the schema
-        conn_info['schema'] = schema
-        
         return jsonify({
             'success': True,
-            'schema': schema,
-            'db_type': db_type
+            'schema': conn_info['schema'],
+            'db_type': conn_info['db_type']
         })
+        
     except Exception as e:
         return jsonify({'error': str(e)}), 500
 
@@ -182,7 +184,7 @@ def execute_nl_query():
         return jsonify({'error': str(e)}), 500
 
 @api.route('/suggestions', methods=['POST'])
-def get_suggestions():
+def get_suggestions_endpoint():
     """Get query suggestions"""
     try:
         data = request.json
@@ -221,5 +223,32 @@ def disconnect_database():
             return jsonify({'success': True, 'message': 'Disconnected successfully'})
         
         return jsonify({'error': 'Session not found'}), 404
+        
+    except Exception as e:
+        return jsonify({'error': str(e)}), 500
+
+@api.route('/chat/new', methods=['POST'])
+def new_chat():
+    """Clear conversation history for a session"""
+    try:
+        data = request.json
+        session_id = data.get('session_id')
+        
+        if not session_id or session_id not in active_connections:
+            return jsonify({'error': 'Invalid or expired session'}), 401
+        
+        # Clear conversation history
+        active_connections[session_id]['conversation_history'] = []
+        
+        # Generate fresh suggestions
+        session = active_connections[session_id]
+        suggestions = generate_suggestions(session['schema'], session['db_type'])
+        
+        return jsonify({
+            'success': True,
+            'message': 'Started new conversation',
+            'suggestions': suggestions
+        })
+        
     except Exception as e:
         return jsonify({'error': str(e)}), 500

@@ -129,9 +129,12 @@ def generate_suggestions(schema_info, db_type, conversation_history=None):
                     row_data = []
                     for col in schema_info['columns'][table]:
                         col_name = col['name']
-                        if col_name in schema_info['sample_data'][table][i]:
-                            row_data.append(f"{col_name}: {schema_info['sample_data'][table][i][col_name]}")
-                    schema_text += f"  {{{', '.join(row_data)}}}\n"
+                        if i < len(schema_info['sample_data'][table]):
+                            sample_row = schema_info['sample_data'][table][i]
+                            if isinstance(sample_row, dict) and col_name in sample_row:
+                                row_data.append(f"{col_name}: {sample_row[col_name]}")
+                    if row_data:
+                        schema_text += f"  {{{', '.join(row_data)}}}\n"
     
     # Add conversation context with more detailed analysis
     context_text = ""
@@ -139,21 +142,20 @@ def generate_suggestions(schema_info, db_type, conversation_history=None):
         context_text = "\n\nConversation History Analysis:\n"
         
         # Track topics and entities mentioned
-        topics = set()
         tables_mentioned = set()
         
         for item in conversation_history[-5:]:  # Analyze last 5 interactions
             query = item['query']
             context_text += f"- User asked: {query}\n"
             
-            # Extract potential topics and tables/collections
+            # Extract potential tables/collections
             for table in schema_info['tables']:
                 if table.lower() in query.lower():
                     tables_mentioned.add(table)
             
             # Add result summary if available
             if item.get('result_summary'):
-                context_text += f"  Result summary: {item['result_summary'][:100]}...\n"
+                context_text += f"  Result summary: {item['result_summary'][:100]}\n"
         
         # Add analysis of conversation patterns
         context_text += "\nConversation Patterns:\n"
@@ -208,7 +210,7 @@ Return ONLY a JSON array of 5 strings, nothing else. Example format:
             
             # Add generic suggestions
             while len(default_suggestions) < 5:
-                default_suggestions.append(one_of_these_generic_suggestions(len(default_suggestions), db_type))
+                default_suggestions.append(_get_generic_suggestion(len(default_suggestions), db_type))
         else:
             if schema_info['tables']:
                 default_suggestions.append(f"Show me all data from the {schema_info['tables'][0]} table")
@@ -223,11 +225,11 @@ Return ONLY a JSON array of 5 strings, nothing else. Example format:
             
             # Add generic suggestions
             while len(default_suggestions) < 5:
-                default_suggestions.append(one_of_these_generic_suggestions(len(default_suggestions), db_type))
+                default_suggestions.append(_get_generic_suggestion(len(default_suggestions), db_type))
                 
-        return default_suggestions
+        return default_suggestions[:5]
 
-def one_of_these_generic_suggestions(index, db_type):
+def _get_generic_suggestion(index, db_type):
     """Return a generic suggestion based on index"""
     mongodb_suggestions = [
         "Count the total number of documents across all collections",
@@ -248,8 +250,8 @@ def one_of_these_generic_suggestions(index, db_type):
     suggestions = mongodb_suggestions if db_type == 'mongodb' else sql_suggestions
     return suggestions[index % len(suggestions)]
 
-def generate_query_with_gemin_without_context(schema, nl_query, db_type):
-    """Generate a database query using Gemini AI"""
+def generate_query_with_gemini_without_context(schema, nl_query, db_type):
+    """Generate a database query using Gemini AI without conversation context"""
     
     # Format schema for prompt
     schema_text = f"Database Type: {db_type}\n\n"
@@ -314,21 +316,24 @@ IMPORTANT: When using UNION or UNION ALL, ensure that each query in the UNION ha
 Return ONLY the SQL query. Do not include any explanations or markdown formatting."""
 
     # Generate response with Gemini
-    model = genai.GenerativeModel('gemini-2.0-flash-exp')
-    response = model.generate_content(prompt)
-    
-    # Extract and return the generated query
-    generated_query = response.text.strip()
-    
-    # Remove markdown formatting if present
-    if generated_query.startswith("```"):
-        # Extract content between markdown code blocks
-        lines = generated_query.split("\n")
-        filtered_lines = []
-        for line in lines:
-            if line.startswith("```") or line == "":
-                continue
-            filtered_lines.append(line)
-        generated_query = "\n".join(filtered_lines)
-    
-    return generated_query.strip()
+    try:
+        model = genai.GenerativeModel('gemini-2.0-flash-exp')
+        response = model.generate_content(prompt)
+        
+        # Extract and return the generated query
+        generated_query = response.text.strip()
+        
+        # Remove markdown formatting if present
+        if generated_query.startswith("```"):
+            # Extract content between markdown code blocks
+            lines = generated_query.split("\n")
+            filtered_lines = []
+            for line in lines:
+                if line.startswith("```") or line == "":
+                    continue
+                filtered_lines.append(line)
+            generated_query = "\n".join(filtered_lines)
+        
+        return generated_query.strip()
+    except Exception as e:
+        raise Exception(f"Gemini AI error: {str(e)}")

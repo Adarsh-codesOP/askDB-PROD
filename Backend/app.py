@@ -7,6 +7,7 @@ from flask_cors import CORS
 # Import routes
 from routes.api import api
 
+
 def create_app():
     """Create and configure the Flask application"""
     app = Flask(__name__)
