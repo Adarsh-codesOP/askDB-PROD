@@ -10,7 +10,7 @@ from routes.api import api
 def create_app():
     """Create and configure the Flask application"""
     app = Flask(__name__)
-    CORS(app)
+    CORS(app, resources={r"/*": {"origins": "*"}}, supports_credentials=True)
     
     # Register blueprints
     app.register_blueprint(api, url_prefix='/api')

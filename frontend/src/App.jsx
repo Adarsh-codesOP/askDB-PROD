@@ -1,5 +1,5 @@
 import { useState, useRef, useEffect } from 'react';
-import { Send, Database, Loader, Copy, Sparkles, Server, Lock, User, Globe, CheckCircle2, AlertCircle, Cloud, HardDrive, BarChart3, PieChart, LineChart, TrendingUp, X } from 'lucide-react';
+import { Send, Database, Loader, Copy, Sparkles, Server, Lock, User, Globe, CheckCircle2, AlertCircle, Cloud, HardDrive, BarChart3, PieChart, LineChart, TrendingUp, X, MessageSquare, LightbulbIcon } from 'lucide-react';
 import { BarChart, Bar, PieChart as RePieChart, Pie, LineChart as ReLineChart, Line, XAxis, YAxis, CartesianGrid, Tooltip, Legend, ResponsiveContainer, Cell } from 'recharts';
 
 function App() {
@@ -20,6 +20,7 @@ function App() {
   const [sessionId, setSessionId] = useState(null);
   const [dbInfo, setDbInfo] = useState(null);
   const [activeVisualization, setActiveVisualization] = useState(null);
+  const [suggestions, setSuggestions] = useState([]);
   const messagesEndRef = useRef(null);
 
   const COLORS = ['#3b82f6', '#8b5cf6', '#ec4899', '#10b981', '#f59e0b', '#ef4444', '#06b6d4', '#84cc16'];
@@ -87,6 +88,32 @@ function App() {
     }
   };
 
+  const fetchSuggestions = async () => {
+    if (!sessionId) return;
+    
+    try {
+      const response = await fetch("http://localhost:5000/api/suggestions", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ session_id: sessionId })
+      });
+
+      const data = await response.json();
+      if (response.ok && data.suggestions) {
+        setSuggestions(data.suggestions);
+      }
+    } catch (err) {
+      console.error("Failed to fetch suggestions:", err);
+    }
+  };
+
+  // Fetch suggestions after connection and after each query
+  useEffect(() => {
+    if (connectionStatus === 'connected') {
+      fetchSuggestions();
+    }
+  }, [connectionStatus, messages]);
+
   const handleDisconnect = () => {
     if (sessionId) {
       fetch("http://localhost:5000/api/db/disconnect", {
@@ -100,6 +127,7 @@ function App() {
     setMessages([]);
     setDbInfo(null);
     setActiveVisualization(null);
+    setSuggestions([]);
   };
 
   const detectVisualizationType = (query, data) => {
@@ -579,6 +607,30 @@ function App() {
             </div>
           </div>
 
+          {/* Suggestions */}
+          {suggestions.length > 0 && (
+            <div className="border-t border-gray-700 bg-gray-800/60 p-4">
+              <div className="max-w-4xl mx-auto">
+                <div className="flex items-center gap-2 mb-3 text-sm text-gray-400">
+                  <Sparkles className="w-4 h-4" />
+                  <span>Suggested queries based on your database and conversation:</span>
+                </div>
+                <div className="flex flex-wrap gap-2">
+                  {suggestions.map((suggestion, index) => (
+                    <button
+                      key={index}
+                      onClick={() => handleSubmit(suggestion)}
+                      className="px-3 py-1.5 text-sm bg-blue-900/50 hover:bg-blue-800/70 text-blue-300 rounded-full flex items-center gap-1.5 transition-colors border border-blue-800"
+                    >
+                      <MessageSquare className="w-3.5 h-3.5" />
+                      {suggestion.length > 60 ? suggestion.substring(0, 57) + '...' : suggestion}
+                    </button>
+                  ))}
+                </div>
+              </div>
+            </div>
+          )}
+          
           {/* Input */}
           <div className="border-t border-gray-700 bg-gray-800/80 p-4">
             <div className="max-w-4xl mx-auto flex gap-2">

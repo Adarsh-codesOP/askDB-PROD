@@ -94,36 +94,89 @@ SQL Query:"""
         raise Exception(f"Gemini AI error: {str(e)}")
 
 def generate_suggestions(schema_info, db_type, conversation_history=None):
-    """Generate query suggestions using Gemini AI"""
+    """Generate query suggestions using Gemini AI with enhanced context awareness"""
     
-    # Format schema for prompt
+    # Format detailed schema for prompt
     schema_text = f"Database Type: {db_type}\n\n"
     
     if db_type == 'mongodb':
-        schema_text += "Collections: " + ", ".join(schema_info['tables'])
+        schema_text += "Collections and Fields:\n"
+        for collection in schema_info['tables']:
+            schema_text += f"\nCollection: {collection}\n"
+            schema_text += "Fields:\n"
+            for col in schema_info['columns'].get(collection, []):
+                schema_text += f"  - {col['name']} ({col['type']})\n"
+            
+            # Add sample data if available
+            if collection in schema_info.get('sample_data', {}):
+                schema_text += "\nSample Data:\n"
+                sample_count = min(2, len(schema_info['sample_data'][collection]))
+                for i in range(sample_count):
+                    schema_text += f"  {json.dumps(schema_info['sample_data'][collection][i])}\n"
     else:
-        schema_text += "Tables: " + ", ".join(schema_info['tables'])
+        schema_text += "Tables and Columns:\n"
+        for table in schema_info['tables']:
+            schema_text += f"\nTable: {table}\n"
+            schema_text += "Columns:\n"
+            for col in schema_info['columns'][table]:
+                schema_text += f"  - {col['name']} ({col['type']})\n"
+            
+            # Add sample data if available
+            if table in schema_info.get('sample_data', {}):
+                schema_text += "\nSample Data:\n"
+                sample_count = min(2, len(schema_info['sample_data'][table]))
+                for i in range(sample_count):
+                    row_data = []
+                    for col in schema_info['columns'][table]:
+                        col_name = col['name']
+                        if col_name in schema_info['sample_data'][table][i]:
+                            row_data.append(f"{col_name}: {schema_info['sample_data'][table][i][col_name]}")
+                    schema_text += f"  {{{', '.join(row_data)}}}\n"
     
-    # Add conversation context
+    # Add conversation context with more detailed analysis
     context_text = ""
     if conversation_history and len(conversation_history) > 0:
-        context_text = "\n\nRecent queries:\n"
-        for item in conversation_history[-3:]:
-            context_text += f"- {item['query']}\n"
+        context_text = "\n\nConversation History Analysis:\n"
+        
+        # Track topics and entities mentioned
+        topics = set()
+        tables_mentioned = set()
+        
+        for item in conversation_history[-5:]:  # Analyze last 5 interactions
+            query = item['query']
+            context_text += f"- User asked: {query}\n"
+            
+            # Extract potential topics and tables/collections
+            for table in schema_info['tables']:
+                if table.lower() in query.lower():
+                    tables_mentioned.add(table)
+            
+            # Add result summary if available
+            if item.get('result_summary'):
+                context_text += f"  Result summary: {item['result_summary'][:100]}...\n"
+        
+        # Add analysis of conversation patterns
+        context_text += "\nConversation Patterns:\n"
+        if tables_mentioned:
+            context_text += f"- User has shown interest in: {', '.join(tables_mentioned)}\n"
+        else:
+            context_text += "- No specific tables/collections focus detected yet\n"
     
-    prompt = f"""Based on this database schema and conversation history, suggest 3 interesting and diverse queries a user might want to ask.
+    prompt = f"""You are an expert database query assistant. Based on the detailed database schema and conversation history, suggest 5 intelligent and contextually relevant queries a user might want to ask next.
 
 {schema_text}
 {context_text}
 
-Generate 3 natural language query suggestions that:
-1. Are specific to this database schema
-2. Build upon or explore different aspects than recent queries
-3. Range from simple to more complex analysis
-4. Are practical and useful
+Generate 5 natural language query suggestions that:
+1. Are highly specific to this database schema, using actual table/collection names and field/column names
+2. Build upon the conversation history, showing a natural progression of inquiry
+3. Range from simple lookups to more complex analysis
+4. Include suggestions that explore relationships between tables/collections if applicable
+5. Are practical, insightful, and reveal interesting patterns in the data
+6. Evolve based on what the user has already asked and the results they've seen
 
-Return ONLY a JSON array of 3 strings, nothing else. Example format:
-["suggestion 1", "suggestion 2", "suggestion 3"]"""
+Return ONLY a JSON array of 5 strings, nothing else. Example format:
+["suggestion 1", "suggestion 2", "suggestion 3", "suggestion 4", "suggestion 5"]"""
 
     try:
         model = genai.GenerativeModel('gemini-2.0-flash-exp')
@@ -135,22 +188,65 @@ Return ONLY a JSON array of 3 strings, nothing else. Example format:
         
         # Parse JSON
         suggestions = json.loads(suggestions_text)
-        return suggestions[:3]  # Ensure only 3 suggestions
+        return suggestions[:5]  # Return 5 suggestions
     except Exception as e:
         print(f"Error generating suggestions: {str(e)}")
-        # Return default suggestions
+        # Return default suggestions with more context awareness
+        default_suggestions = []
+        
         if db_type == 'mongodb':
-            return [
-                f"Show me all documents from {schema_info['tables'][0] if schema_info['tables'] else 'the collection'}",
-                "Count the total number of records",
-                "Show me the most recent entries"
-            ]
+            if schema_info['tables']:
+                default_suggestions.append(f"Show me all documents from the {schema_info['tables'][0]} collection")
+                if len(schema_info['tables']) > 1:
+                    default_suggestions.append(f"Compare data between {schema_info['tables'][0]} and {schema_info['tables'][1]} collections")
+                
+                # Add field-specific suggestions if available
+                for collection in schema_info['tables'][:2]:
+                    if collection in schema_info['columns'] and schema_info['columns'][collection]:
+                        field = schema_info['columns'][collection][0]['name']
+                        default_suggestions.append(f"Find documents in {collection} with the highest {field} value")
+            
+            # Add generic suggestions
+            while len(default_suggestions) < 5:
+                default_suggestions.append(one_of_these_generic_suggestions(len(default_suggestions), db_type))
         else:
-            return [
-                f"Show me all data from {schema_info['tables'][0] if schema_info['tables'] else 'the table'}",
-                "Count the total number of records",
-                "Show me the most recent entries"
-            ]
+            if schema_info['tables']:
+                default_suggestions.append(f"Show me all data from the {schema_info['tables'][0]} table")
+                if len(schema_info['tables']) > 1:
+                    default_suggestions.append(f"Join data from {schema_info['tables'][0]} and {schema_info['tables'][1]} tables")
+                
+                # Add column-specific suggestions if available
+                for table in schema_info['tables'][:2]:
+                    if table in schema_info['columns'] and schema_info['columns'][table]:
+                        column = schema_info['columns'][table][0]['name']
+                        default_suggestions.append(f"Find rows in {table} with the highest {column} value")
+            
+            # Add generic suggestions
+            while len(default_suggestions) < 5:
+                default_suggestions.append(one_of_these_generic_suggestions(len(default_suggestions), db_type))
+                
+        return default_suggestions
+
+def one_of_these_generic_suggestions(index, db_type):
+    """Return a generic suggestion based on index"""
+    mongodb_suggestions = [
+        "Count the total number of documents across all collections",
+        "Show me the most recent entries in any collection",
+        "Find documents with missing or null fields",
+        "Identify collections with the most documents",
+        "Analyze the distribution of data across collections"
+    ]
+    
+    sql_suggestions = [
+        "Count the total number of records across all tables",
+        "Show me the most recent entries in any table",
+        "Find rows with missing or null values",
+        "Identify tables with the most rows",
+        "Analyze the distribution of data across tables"
+    ]
+    
+    suggestions = mongodb_suggestions if db_type == 'mongodb' else sql_suggestions
+    return suggestions[index % len(suggestions)]
 
 def generate_query_with_gemin_without_context(schema, nl_query, db_type):
     """Generate a database query using Gemini AI"""
