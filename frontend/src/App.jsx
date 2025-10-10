@@ -1,9 +1,9 @@
 import { useState, useRef, useEffect } from 'react';
-import { Send, Database, Loader, Copy, Sparkles, MessageSquarePlus, Lightbulb, ChevronDown, ChevronRight, Table2, Menu, Layers, Network, X, Cloud, HardDrive, BarChart3, PieChart, LineChart, Download, TrendingUp } from 'lucide-react';
+import { Send, Database, Loader, Copy, Sparkles, MessageSquarePlus, Lightbulb, ChevronDown, ChevronRight, Table2, Menu, Layers, Network, X, Cloud, HardDrive, BarChart3, PieChart, LineChart, Download, TrendingUp, Sun, Moon, GripVertical, Code2, Braces, Binary, GitBranch } from 'lucide-react';
 import { BarChart, Bar, PieChart as RePieChart, Pie, LineChart as ReLineChart, Line, XAxis, YAxis, CartesianGrid, Tooltip, Legend, ResponsiveContainer, Cell } from 'recharts';
 
 // ER Diagram Canvas Component
-const ERDiagramCanvas = ({ dbInfo, isOpen }) => {
+const ERDiagramCanvas = ({ dbInfo, isOpen}) => {
   const canvasRef = useRef(null);
   const containerRef = useRef(null);
 
@@ -34,6 +34,26 @@ const ERDiagramCanvas = ({ dbInfo, isOpen }) => {
     let lastPan = { x: 0, y: 0 };
     let tables = [];
     let dragging = null;
+    
+    const colors = theme === 'dark' ? {
+      bg: '#0f172a',
+      tableBg: '#1e293b',
+      tableHeader: '#3b82f6',
+      text: '#ffffff',
+      subText: '#94a3b8',
+      border: '#334155',
+      primaryKey: '#fbbf24',
+      link: '#64748b'
+    } : {
+      bg: '#f8fafc',
+      tableBg: '#ffffff',
+      tableHeader: '#3b82f6',
+      text: '#0f172a',
+      subText: '#64748b',
+      border: '#e2e8f0',
+      primaryKey: '#f59e0b',
+      link: '#94a3b8'
+    };
     
     const resize = () => {
       if (!canvas || !containerRef.current) return;
@@ -70,17 +90,17 @@ const ERDiagramCanvas = ({ dbInfo, isOpen }) => {
       ctx.arcTo(x + w, y + h, x + w - r, y + h, r);
       ctx.lineTo(x + r, y + h);
       ctx.arcTo(x, y + h, x, y + h - r, r);
-      ctx.lineTo(x, y + r);
+      ctx.lineTo(x, y + (topLeft ? r : 0));
       ctx.arcTo(x, y, x + r, y, r);
       ctx.closePath();
     };
     
     const drawTable = (ctx, t) => {
-      ctx.fillStyle = '#1f2937';
+      ctx.fillStyle = colors.tableBg;
       roundRect(ctx, t.x, t.y, t.w, t.h, 8);
       ctx.fill();
     
-      ctx.fillStyle = '#3b82f6';
+      ctx.fillStyle = colors.tableHeader;
       ctx.fillRect(t.x, t.y, t.w, t.titleHeight);
       ctx.fillStyle = '#ffffff';
       ctx.font = `bold ${14 / scale}px Arial`;
@@ -92,21 +112,21 @@ const ERDiagramCanvas = ({ dbInfo, isOpen }) => {
         const col = t.cols[i];
         
         if (col.primary_key) {
-          ctx.fillStyle = '#fbbf24';
+          ctx.fillStyle = colors.primaryKey;
           ctx.fillRect(t.x + 6, y - 8, 3, 3);
         }
         
-        ctx.fillStyle = col.primary_key ? '#fbbf24' : '#e5e7eb';
+        ctx.fillStyle = col.primary_key ? colors.primaryKey : colors.text;
         ctx.fillText(col.name, t.x + 14, y);
         
-        ctx.fillStyle = '#9ca3af';
+        ctx.fillStyle = colors.subText;
         ctx.font = `${10 / scale}px Arial`;
         const colTypeX = t.x + 14 + ctx.measureText(col.name).width + 8;
         ctx.fillText(col.type, colTypeX, y);
         ctx.font = `${12 / scale}px Arial`;
       }
       
-      ctx.strokeStyle = '#4b5563';
+      ctx.strokeStyle = colors.border;
       ctx.lineWidth = 2 / scale;
       ctx.strokeRect(t.x, t.y, t.w, t.h);
     };
@@ -243,12 +263,12 @@ const ERDiagramCanvas = ({ dbInfo, isOpen }) => {
       canvas.removeEventListener('contextmenu', handleContextMenu);
       window.removeEventListener('resize', resize);
     };
-  }, [isOpen, dbInfo]);
+  }, [isOpen, dbInfo, theme]);
 
   return (
     <div ref={containerRef} className="w-full h-full relative">
       <canvas ref={canvasRef} className="w-full h-full" style={{ cursor: 'grab' }} />
-      <div className="absolute bottom-6 right-6 bg-gray-800/90 border border-gray-600 p-3 rounded-lg text-xs text-gray-300 backdrop-blur-sm">
+      <div className={`absolute bottom-6 right-6 ${theme === 'dark' ? 'bg-gray-800/90 border-gray-600 text-gray-300' : 'bg-white/90 border-gray-300 text-gray-700'} border p-3 rounded-lg text-xs backdrop-blur-sm shadow-lg`}>
         <div className="font-semibold mb-1">Controls:</div>
         <div>• Drag tables to move</div>
         <div>• Mouse wheel to zoom</div>
@@ -260,6 +280,7 @@ const ERDiagramCanvas = ({ dbInfo, isOpen }) => {
 };
 
 function App() {
+  const [theme, setTheme] = useState('dark');
   const [connectionStatus, setConnectionStatus] = useState('disconnected');
   const [dbConfig, setDbConfig] = useState({
     host: 'localhost',
@@ -283,6 +304,10 @@ function App() {
   const [expandedTables, setExpandedTables] = useState({});
   const [showERDiagram, setShowERDiagram] = useState(false);
   const [vizTab, setVizTab] = useState('table');
+  const [sidebarWidth, setSidebarWidth] = useState(320);
+  const [vizWidth, setVizWidth] = useState(50);
+  const [isResizingSidebar, setIsResizingSidebar] = useState(false);
+  const [isResizingViz, setIsResizingViz] = useState(false);
   const messagesEndRef = useRef(null);
   const chartRef = useRef(null);
 
@@ -295,6 +320,34 @@ function App() {
   useEffect(() => {
     scrollToBottom();
   }, [messages]);
+
+  useEffect(() => {
+    const handleMouseMove = (e) => {
+      if (isResizingSidebar) {
+        const newWidth = Math.min(Math.max(e.clientX, 240), 480);
+        setSidebarWidth(newWidth);
+      }
+      if (isResizingViz) {
+        const containerWidth = window.innerWidth - (sidebarOpen ? sidebarWidth : 0);
+        const newVizWidth = Math.min(Math.max(((window.innerWidth - e.clientX) / containerWidth) * 100, 30), 70);
+        setVizWidth(newVizWidth);
+      }
+    };
+
+    const handleMouseUp = () => {
+      setIsResizingSidebar(false);
+      setIsResizingViz(false);
+    };
+
+    if (isResizingSidebar || isResizingViz) {
+      document.addEventListener('mousemove', handleMouseMove);
+      document.addEventListener('mouseup', handleMouseUp);
+      return () => {
+        document.removeEventListener('mousemove', handleMouseMove);
+        document.removeEventListener('mouseup', handleMouseUp);
+      };
+    }
+  }, [isResizingSidebar, isResizingViz, sidebarWidth, sidebarOpen]);
 
   const getDefaultPort = (type) => {
     const ports = {
@@ -321,6 +374,10 @@ function App() {
       ...prev,
       [tableName]: !prev[tableName]
     }));
+  };
+
+  const toggleTheme = () => {
+    setTheme(prev => prev === 'dark' ? 'light' : 'dark');
   };
 
   const handleConnect = async () => {
@@ -538,10 +595,10 @@ function App() {
   const getTypeIcon = (type) => {
     const typeStr = String(type).toLowerCase();
     if (typeStr.includes('int') || typeStr.includes('number') || typeStr.includes('decimal') || typeStr.includes('float')) {
-      return '🔢';
+      return <Binary className="w-3 h-3" />;
     }
     if (typeStr.includes('char') || typeStr.includes('text') || typeStr.includes('string') || typeStr.includes('str')) {
-      return '📝';
+      return <Code2 className="w-3 h-3" />;
     }
     if (typeStr.includes('date') || typeStr.includes('time')) {
       return '📅';
@@ -549,7 +606,7 @@ function App() {
     if (typeStr.includes('bool')) {
       return '✓';
     }
-    return '•';
+    return <Braces className="w-3 h-3" />;
   };
 
   const downloadCSV = () => {
@@ -589,7 +646,7 @@ function App() {
       canvas.width = rect.width * 2;
       canvas.height = rect.height * 2;
       
-      ctx.fillStyle = '#1f2937';
+      ctx.fillStyle = theme === 'dark' ? '#1f2937' : '#ffffff';
       ctx.fillRect(0, 0, canvas.width, canvas.height);
       
       const svgElement = chartElement.querySelector('svg');
@@ -621,34 +678,40 @@ function App() {
     const entityName = isMongoDb ? 'Collections' : 'Tables';
 
     return (
-      <div className={`${sidebarOpen ? 'w-80' : 'w-0'} transition-all duration-300 bg-gray-900/80 backdrop-blur-sm border-r border-gray-700 overflow-hidden flex flex-col`}>
+      <div 
+        className={`${sidebarOpen ? '' : 'hidden'} ${theme === 'dark' ? 'bg-slate-900/95 border-slate-700' : 'bg-white/95 border-gray-200'} transition-all duration-300 backdrop-blur-xl border-r overflow-hidden flex flex-col shadow-2xl`}
+        style={{ width: sidebarOpen ? `${sidebarWidth}px` : '0px' }}
+      >
         {sidebarOpen && (
           <>
-            <div className="px-4 py-4 border-b border-gray-700">
-              <div className="flex items-center justify-between mb-3">
-                <div className="flex items-center gap-2">
-                  <Layers className="w-5 h-5 text-blue-400" />
-                  <h2 className="text-sm font-bold text-white">Schema Explorer</h2>
+            <div className={`px-5 py-5 ${theme === 'dark' ? 'border-slate-700' : 'border-gray-200'} border-b`}>
+              <div className="flex items-center justify-between mb-4">
+                <div className="flex items-center gap-3">
+                  <div className="p-2 bg-gradient-to-br from-blue-500 to-cyan-500 rounded-lg shadow-lg">
+                    <Layers className="w-5 h-5 text-white" />
+                  </div>
+                  <div>
+                    <h2 className={`text-sm font-bold ${theme === 'dark' ? 'text-white' : 'text-gray-900'}`}>Schema Explorer</h2>
+                    <p className="text-xs text-gray-500">{schemaInfo.tables?.length || 0} {entityName.toLowerCase()}</p>
+                  </div>
                 </div>
                 <button
                   onClick={() => setSidebarOpen(false)}
-                  className="p-1.5 hover:bg-gray-800 rounded-lg transition-colors"
+                  className={`p-2 ${theme === 'dark' ? 'hover:bg-slate-800' : 'hover:bg-gray-100'} rounded-lg transition-colors`}
                 >
-                  <X className="w-4 h-4 text-gray-400" />
+                  <X className={`w-4 h-4 ${theme === 'dark' ? 'text-gray-400' : 'text-gray-600'}`} />
                 </button>
               </div>
-              <div className="flex items-center gap-2 text-xs text-gray-400">
-                <Database className="w-4 h-4" />
-                <span>{dbInfo?.name}</span>
-                <span className="px-2 py-0.5 bg-gray-800 rounded text-xs">{dbInfo?.type}</span>
-              </div>
-              <div className="mt-2 text-xs text-gray-500">
-                {schemaInfo.tables?.length || 0} {entityName.toLowerCase()}
+              
+              <div className={`flex items-center gap-2 px-3 py-2 ${theme === 'dark' ? 'bg-slate-800/50 border-slate-700' : 'bg-gray-50 border-gray-200'} border rounded-lg`}>
+                <Database className={`w-4 h-4 ${theme === 'dark' ? 'text-blue-400' : 'text-blue-600'}`} />
+                <span className={`text-xs font-medium ${theme === 'dark' ? 'text-gray-300' : 'text-gray-700'}`}>{dbInfo?.name}</span>
+                <span className={`px-2 py-0.5 ${theme === 'dark' ? 'bg-slate-700 text-gray-300' : 'bg-gray-200 text-gray-700'} rounded text-xs font-mono`}>{dbInfo?.type}</span>
               </div>
 
               <button
                 onClick={() => setShowERDiagram(true)}
-                className="w-full mt-3 px-3 py-2 bg-gradient-to-r from-blue-600 to-purple-600 hover:from-blue-700 hover:to-purple-700 rounded-lg text-xs font-medium text-white transition-all flex items-center justify-center gap-2"
+                className="w-full mt-4 px-4 py-2.5 bg-gradient-to-r from-blue-600 to-cyan-600 hover:from-blue-700 hover:to-cyan-700 rounded-lg text-xs font-semibold text-white transition-all flex items-center justify-center gap-2 shadow-lg hover:shadow-xl"
               >
                 <Network className="w-4 h-4" />
                 View ER Diagram
@@ -657,39 +720,41 @@ function App() {
 
             <div className="flex-1 overflow-y-auto p-4 space-y-2">
               {schemaInfo.tables?.map((table) => (
-                <div key={table} className="bg-gray-800/50 border border-gray-700 rounded-lg overflow-hidden">
+                <div key={table} className={`${theme === 'dark' ? 'bg-slate-800/50 border-slate-700 hover:bg-slate-800/70' : 'bg-white border-gray-200 hover:bg-gray-50'} border rounded-xl overflow-hidden transition-all shadow-sm hover:shadow-md`}>
                   <button
                     onClick={() => toggleTable(table)}
-                    className="w-full px-3 py-2.5 flex items-center justify-between hover:bg-gray-700/50 transition-colors"
+                    className={`w-full px-4 py-3 flex items-center justify-between ${theme === 'dark' ? 'hover:bg-slate-700/50' : 'hover:bg-gray-100'} transition-colors`}
                   >
                     <div className="flex items-center gap-2">
                       {expandedTables[table] ? (
-                        <ChevronDown className="w-4 h-4 text-gray-400" />
+                        <ChevronDown className={`w-4 h-4 ${theme === 'dark' ? 'text-gray-400' : 'text-gray-600'}`} />
                       ) : (
-                        <ChevronRight className="w-4 h-4 text-gray-400" />
+                        <ChevronRight className={`w-4 h-4 ${theme === 'dark' ? 'text-gray-400' : 'text-gray-600'}`} />
                       )}
-                      <Table2 className="w-4 h-4 text-purple-400" />
-                      <span className="text-sm font-medium text-white">{table}</span>
+                      <div className="p-1.5 bg-gradient-to-br from-purple-500 to-pink-500 rounded-lg">
+                        <Table2 className="w-3.5 h-3.5 text-white" />
+                      </div>
+                      <span className={`text-sm font-semibold ${theme === 'dark' ? 'text-white' : 'text-gray-900'}`}>{table}</span>
                     </div>
-                    <span className="text-xs text-gray-500">
-                      {schemaInfo.columns?.[table]?.length || 0} {isMongoDb ? 'fields' : 'columns'}
+                    <span className={`text-xs px-2 py-1 ${theme === 'dark' ? 'bg-slate-700 text-gray-400' : 'bg-gray-100 text-gray-600'} rounded-full font-medium`}>
+                      {schemaInfo.columns?.[table]?.length || 0}
                     </span>
                   </button>
 
                   {expandedTables[table] && schemaInfo.columns?.[table] && (
-                    <div className="px-3 pb-2 space-y-1">
+                    <div className="px-4 pb-3 space-y-1">
                       {schemaInfo.columns[table].map((col, idx) => (
                         <div
                           key={idx}
-                          className="flex items-center justify-between py-1.5 px-2 rounded hover:bg-gray-700/30 transition-colors"
+                          className={`flex items-center justify-between py-2 px-3 rounded-lg ${theme === 'dark' ? 'hover:bg-slate-700/30' : 'hover:bg-gray-100'} transition-colors`}
                         >
                           <div className="flex items-center gap-2 flex-1 min-w-0">
-                            <span className="text-xs">{getTypeIcon(col.type)}</span>
-                            <span className="text-xs text-gray-300 truncate">{col.name}</span>
+                            <span className={theme === 'dark' ? 'text-cyan-400' : 'text-cyan-600'}>{getTypeIcon(col.type)}</span>
+                            <span className={`text-xs font-mono ${theme === 'dark' ? 'text-gray-300' : 'text-gray-700'} truncate`}>{col.name}</span>
                           </div>
-                          <span className="text-xs text-gray-500 ml-2 flex-shrink-0">
-                            {String(col.type).length > 15 
-                              ? String(col.type).substring(0, 15) + '...' 
+                          <span className={`text-xs ${theme === 'dark' ? 'text-gray-500' : 'text-gray-500'} ml-2 flex-shrink-0 font-mono`}>
+                            {String(col.type).length > 12 
+                              ? String(col.type).substring(0, 12) + '...' 
                               : col.type}
                           </span>
                         </div>
@@ -700,7 +765,7 @@ function App() {
               ))}
             </div>
 
-            <div className="px-4 py-3 border-t border-gray-700 space-y-2">
+            <div className={`px-4 py-4 ${theme === 'dark' ? 'border-slate-700' : 'border-gray-200'} border-t space-y-2`}>
               <button
                 onClick={() => {
                   const allExpanded = {};
@@ -709,18 +774,27 @@ function App() {
                   });
                   setExpandedTables(allExpanded);
                 }}
-                className="w-full px-3 py-2 bg-gray-800 hover:bg-gray-700 rounded-lg text-xs font-medium text-gray-300 transition-colors"
+                className={`w-full px-4 py-2 ${theme === 'dark' ? 'bg-slate-800 hover:bg-slate-700 text-gray-300' : 'bg-gray-100 hover:bg-gray-200 text-gray-700'} rounded-lg text-xs font-medium transition-colors`}
               >
                 Expand All
               </button>
               <button
                 onClick={() => setExpandedTables({})}
-                className="w-full px-3 py-2 bg-gray-800 hover:bg-gray-700 rounded-lg text-xs font-medium text-gray-300 transition-colors"
+                className={`w-full px-4 py-2 ${theme === 'dark' ? 'bg-slate-800 hover:bg-slate-700 text-gray-300' : 'bg-gray-100 hover:bg-gray-200 text-gray-700'} rounded-lg text-xs font-medium transition-colors`}
               >
                 Collapse All
               </button>
             </div>
           </>
+        )}
+        
+        {sidebarOpen && (
+          <div
+            className={`absolute right-0 top-0 bottom-0 w-1 ${theme === 'dark' ? 'hover:bg-blue-500/50' : 'hover:bg-blue-400/50'} cursor-col-resize group transition-colors`}
+            onMouseDown={() => setIsResizingSidebar(true)}
+          >
+            <div className={`absolute right-0 top-1/2 -translate-y-1/2 w-1 h-12 ${theme === 'dark' ? 'bg-slate-600' : 'bg-gray-300'} rounded-full opacity-0 group-hover:opacity-100 transition-opacity`}></div>
+          </div>
         )}
       </div>
     );
@@ -743,240 +817,267 @@ function App() {
     const canShowCharts = valueCol && labelCol && data.length > 0;
 
     return (
-      <div className="h-full flex flex-col bg-gray-800/50 backdrop-blur-sm border-l border-gray-700">
-        <div className="px-6 py-4 border-b border-gray-700">
-          <div className="flex items-center justify-between mb-4">
-            <div className="flex items-center gap-3">
-              <TrendingUp className="w-5 h-5 text-blue-400" />
-              <div>
-                <h3 className="text-sm font-semibold text-white">Data Visualization</h3>
-                <p className="text-xs text-gray-400">{data.length} records</p>
+      <>
+        {activeVisualization && (
+          <div
+            className={`absolute left-0 top-0 bottom-0 w-1 ${theme === 'dark' ? 'hover:bg-blue-500/50' : 'hover:bg-blue-400/50'} cursor-col-resize group transition-colors z-10`}
+            onMouseDown={() => setIsResizingViz(true)}
+          >
+            <div className={`absolute left-0 top-1/2 -translate-y-1/2 w-1 h-12 ${theme === 'dark' ? 'bg-slate-600' : 'bg-gray-300'} rounded-full opacity-0 group-hover:opacity-100 transition-opacity`}></div>
+          </div>
+        )}
+        <div className={`h-full flex flex-col ${theme === 'dark' ? 'bg-slate-900/95 border-slate-700' : 'bg-white/95 border-gray-200'} backdrop-blur-xl border-l shadow-2xl`}>
+          <div className={`px-6 py-5 ${theme === 'dark' ? 'border-slate-700' : 'border-gray-200'} border-b`}>
+            <div className="flex items-center justify-between mb-4">
+              <div className="flex items-center gap-3">
+                <div className="p-2 bg-gradient-to-br from-emerald-500 to-teal-500 rounded-lg shadow-lg">
+                  <TrendingUp className="w-5 h-5 text-white" />
+                </div>
+                <div>
+                  <h3 className={`text-sm font-bold ${theme === 'dark' ? 'text-white' : 'text-gray-900'}`}>Data Visualization</h3>
+                  <p className={`text-xs ${theme === 'dark' ? 'text-gray-400' : 'text-gray-600'}`}>{data.length} records • {columns.length} fields</p>
+                </div>
               </div>
-            </div>
-            <button
-              onClick={() => setActiveVisualization(null)}
-              className="p-2 hover:bg-gray-700 rounded-lg transition-colors"
-            >
-              <X className="w-4 h-4 text-gray-400" />
-            </button>
-          </div>
-
-          <div className="flex items-center gap-2">
-            <div className="flex bg-gray-900/50 rounded-lg p-1 gap-1">
               <button
-                onClick={() => setVizTab('table')}
-                className={`px-3 py-1.5 rounded-md text-xs font-medium transition-all flex items-center gap-1.5 ${
-                  vizTab === 'table' 
-                    ? 'bg-blue-600 text-white' 
-                    : 'text-gray-400 hover:text-gray-300'
-                }`}
+                onClick={() => setActiveVisualization(null)}
+                className={`p-2 ${theme === 'dark' ? 'hover:bg-slate-800' : 'hover:bg-gray-100'} rounded-lg transition-colors`}
               >
-                <Table2 className="w-3.5 h-3.5" />
-                Table
+                <X className={`w-4 h-4 ${theme === 'dark' ? 'text-gray-400' : 'text-gray-600'}`} />
               </button>
-              {canShowCharts && (
-                <>
-                  <button
-                    onClick={() => setVizTab('bar')}
-                    className={`px-3 py-1.5 rounded-md text-xs font-medium transition-all flex items-center gap-1.5 ${
-                      vizTab === 'bar' 
-                        ? 'bg-blue-600 text-white' 
-                        : 'text-gray-400 hover:text-gray-300'
-                    }`}
-                  >
-                    <BarChart3 className="w-3.5 h-3.5" />
-                    Bar
-                  </button>
-                  <button
-                    onClick={() => setVizTab('pie')}
-                    className={`px-3 py-1.5 rounded-md text-xs font-medium transition-all flex items-center gap-1.5 ${
-                      vizTab === 'pie' 
-                        ? 'bg-blue-600 text-white' 
-                        : 'text-gray-400 hover:text-gray-300'
-                    }`}
-                  >
-                    <PieChart className="w-3.5 h-3.5" />
-                    Pie
-                  </button>
-                  <button
-                    onClick={() => setVizTab('line')}
-                    className={`px-3 py-1.5 rounded-md text-xs font-medium transition-all flex items-center gap-1.5 ${
-                      vizTab === 'line' 
-                        ? 'bg-blue-600 text-white' 
-                        : 'text-gray-400 hover:text-gray-300'
-                    }`}
-                  >
-                    <LineChart className="w-3.5 h-3.5" />
-                    Line
-                  </button>
-                </>
-              )}
             </div>
-            
-            <button
-              onClick={vizTab === 'table' ? downloadCSV : downloadChart}
-              className="ml-auto px-3 py-1.5 bg-green-600 hover:bg-green-700 rounded-lg text-xs font-medium text-white transition-colors flex items-center gap-1.5"
-            >
-              <Download className="w-3.5 h-3.5" />
-              Download {vizTab === 'table' ? 'CSV' : 'PNG'}
-            </button>
-          </div>
-        </div>
 
-        <div className="flex-1 p-6 overflow-auto" ref={chartRef}>
-          {vizTab === 'table' && (
-            <div className="overflow-auto h-full">
-              <table className="w-full border-collapse">
-                <thead>
-                  <tr className="bg-gray-800">
-                    {columns.map((col, idx) => (
-                      <th key={idx} className="px-4 py-3 text-left text-xs font-semibold text-gray-300 uppercase tracking-wider border-b border-gray-700 sticky top-0 bg-gray-800">
-                        {col.replace(/_/g, ' ')}
-                      </th>
-                    ))}
-                  </tr>
-                </thead>
-                <tbody>
-                  {data.map((row, rowIdx) => (
-                    <tr key={rowIdx} className={`${rowIdx % 2 === 0 ? 'bg-gray-900/50' : 'bg-gray-850/50'} hover:bg-gray-700/50 transition-colors`}>
-                      {columns.map((col, colIdx) => (
-                        <td key={colIdx} className="px-4 py-3 text-sm text-gray-300 border-b border-gray-800">
-                          {row[col] !== null && row[col] !== undefined ? String(row[col]) : '-'}
-                        </td>
+            <div className="flex items-center gap-2">
+              <div className={`flex ${theme === 'dark' ? 'bg-slate-800/50' : 'bg-gray-100'} rounded-lg p-1 gap-1`}>
+                <button
+                  onClick={() => setVizTab('table')}
+                  className={`px-3 py-2 rounded-lg text-xs font-semibold transition-all flex items-center gap-2 ${
+                    vizTab === 'table' 
+                      ? 'bg-gradient-to-r from-blue-600 to-cyan-600 text-white shadow-lg' 
+                      : theme === 'dark' ? 'text-gray-400 hover:text-gray-300' : 'text-gray-600 hover:text-gray-900'
+                  }`}
+                >
+                  <Table2 className="w-3.5 h-3.5" />
+                  Table
+                </button>
+                {canShowCharts && (
+                  <>
+                    <button
+                      onClick={() => setVizTab('bar')}
+                      className={`px-3 py-2 rounded-lg text-xs font-semibold transition-all flex items-center gap-2 ${
+                        vizTab === 'bar' 
+                          ? 'bg-gradient-to-r from-blue-600 to-cyan-600 text-white shadow-lg' 
+                          : theme === 'dark' ? 'text-gray-400 hover:text-gray-300' : 'text-gray-600 hover:text-gray-900'
+                      }`}
+                    >
+                      <BarChart3 className="w-3.5 h-3.5" />
+                      Bar
+                    </button>
+                    <button
+                      onClick={() => setVizTab('pie')}
+                      className={`px-3 py-2 rounded-lg text-xs font-semibold transition-all flex items-center gap-2 ${
+                        vizTab === 'pie' 
+                          ? 'bg-gradient-to-r from-blue-600 to-cyan-600 text-white shadow-lg' 
+                          : theme === 'dark' ? 'text-gray-400 hover:text-gray-300' : 'text-gray-600 hover:text-gray-900'
+                      }`}
+                    >
+                      <PieChart className="w-3.5 h-3.5" />
+                      Pie
+                    </button>
+                    <button
+                      onClick={() => setVizTab('line')}
+                      className={`px-3 py-2 rounded-lg text-xs font-semibold transition-all flex items-center gap-2 ${
+                        vizTab === 'line' 
+                          ? 'bg-gradient-to-r from-blue-600 to-cyan-600 text-white shadow-lg' 
+                          : theme === 'dark' ? 'text-gray-400 hover:text-gray-300' : 'text-gray-600 hover:text-gray-900'
+                      }`}
+                    >
+                      <LineChart className="w-3.5 h-3.5" />
+                      Line
+                    </button>
+                  </>
+                )}
+              </div>
+              
+              <button
+                onClick={vizTab === 'table' ? downloadCSV : downloadChart}
+                className="ml-auto px-4 py-2 bg-gradient-to-r from-emerald-600 to-teal-600 hover:from-emerald-700 hover:to-teal-700 rounded-lg text-xs font-semibold text-white transition-all flex items-center gap-2 shadow-lg hover:shadow-xl"
+              >
+                <Download className="w-3.5 h-3.5" />
+                Download {vizTab === 'table' ? 'CSV' : 'PNG'}
+              </button>
+            </div>
+          </div>
+
+          <div className="flex-1 p-6 overflow-auto" ref={chartRef}>
+            {vizTab === 'table' && (
+              <div className="overflow-auto h-full rounded-xl border border-gray-700">
+                <table className="w-full border-collapse">
+                  <thead>
+                    <tr className={theme === 'dark' ? 'bg-slate-800' : 'bg-gray-50'}>
+                      {columns.map((col, idx) => (
+                        <th key={idx} className={`px-4 py-3 text-left text-xs font-bold ${theme === 'dark' ? 'text-gray-300 border-slate-700' : 'text-gray-700 border-gray-200'} uppercase tracking-wider border-b sticky top-0 ${theme === 'dark' ? 'bg-slate-800' : 'bg-gray-50'}`}>
+                          {col.replace(/_/g, ' ')}
+                        </th>
                       ))}
                     </tr>
-                  ))}
-                </tbody>
-              </table>
-            </div>
-          )}
+                  </thead>
+                  <tbody>
+                    {data.map((row, rowIdx) => (
+                      <tr key={rowIdx} className={`${rowIdx % 2 === 0 ? (theme === 'dark' ? 'bg-slate-900/50' : 'bg-white') : (theme === 'dark' ? 'bg-slate-850/50' : 'bg-gray-50/50')} ${theme === 'dark' ? 'hover:bg-slate-700/50' : 'hover:bg-gray-100'} transition-colors`}>
+                        {columns.map((col, colIdx) => (
+                          <td key={colIdx} className={`px-4 py-3 text-sm ${theme === 'dark' ? 'text-gray-300 border-slate-800' : 'text-gray-700 border-gray-100'} border-b font-mono`}>
+                            {row[col] !== null && row[col] !== undefined ? String(row[col]) : '-'}
+                          </td>
+                        ))}
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              </div>
+            )}
 
-          {vizTab === 'bar' && canShowCharts && (
-            <ResponsiveContainer width="100%" height="100%">
-              <BarChart data={chartData}>
-                <CartesianGrid strokeDasharray="3 3" stroke="#374151" />
-                <XAxis dataKey="name" stroke="#9ca3af" />
-                <YAxis stroke="#9ca3af" />
-                <Tooltip 
-                  contentStyle={{ 
-                    backgroundColor: '#1f2937', 
-                    border: '1px solid #374151',
-                    borderRadius: '8px'
-                  }} 
-                />
-                <Legend />
-                <Bar dataKey="value" fill="#3b82f6" radius={[8, 8, 0, 0]} />
-              </BarChart>
-            </ResponsiveContainer>
-          )}
+            {vizTab === 'bar' && canShowCharts && (
+              <ResponsiveContainer width="100%" height="100%">
+                <BarChart data={chartData}>
+                  <CartesianGrid strokeDasharray="3 3" stroke={theme === 'dark' ? '#374151' : '#e5e7eb'} />
+                  <XAxis dataKey="name" stroke={theme === 'dark' ? '#9ca3af' : '#6b7280'} />
+                  <YAxis stroke={theme === 'dark' ? '#9ca3af' : '#6b7280'} />
+                  <Tooltip 
+                    contentStyle={{ 
+                      backgroundColor: theme === 'dark' ? '#1f2937' : '#ffffff', 
+                      border: `1px solid ${theme === 'dark' ? '#374151' : '#e5e7eb'}`,
+                      borderRadius: '8px',
+                      color: theme === 'dark' ? '#fff' : '#000'
+                    }} 
+                  />
+                  <Legend />
+                  <Bar dataKey="value" fill="#3b82f6" radius={[8, 8, 0, 0]} />
+                </BarChart>
+              </ResponsiveContainer>
+            )}
 
-          {vizTab === 'pie' && canShowCharts && (
-            <ResponsiveContainer width="100%" height="100%">
-              <RePieChart>
-                <Pie
-                  data={chartData}
-                  cx="50%"
-                  cy="50%"
-                  labelLine={false}
-                  label={({ name, percent }) => `${name} (${(percent * 100).toFixed(0)}%)`}
-                  outerRadius={140}
-                  fill="#8884d8"
-                  dataKey="value"
-                >
-                  {chartData.map((entry, index) => (
-                    <Cell key={`cell-${index}`} fill={COLORS[index % COLORS.length]} />
-                  ))}
-                </Pie>
-                <Tooltip 
-                  contentStyle={{ 
-                    backgroundColor: '#1f2937', 
-                    border: '1px solid #374151',
-                    borderRadius: '8px'
-                  }} 
-                />
-                <Legend />
-              </RePieChart>
-            </ResponsiveContainer>
-          )}
+            {vizTab === 'pie' && canShowCharts && (
+              <ResponsiveContainer width="100%" height="100%">
+                <RePieChart>
+                  <Pie
+                    data={chartData}
+                    cx="50%"
+                    cy="50%"
+                    labelLine={false}
+                    label={({ name, percent }) => `${name} (${(percent * 100).toFixed(0)}%)`}
+                    outerRadius={140}
+                    fill="#8884d8"
+                    dataKey="value"
+                  >
+                    {chartData.map((entry, index) => (
+                      <Cell key={`cell-${index}`} fill={COLORS[index % COLORS.length]} />
+                    ))}
+                  </Pie>
+                  <Tooltip 
+                    contentStyle={{ 
+                      backgroundColor: theme === 'dark' ? '#1f2937' : '#ffffff', 
+                      border: `1px solid ${theme === 'dark' ? '#374151' : '#e5e7eb'}`,
+                      borderRadius: '8px',
+                      color: theme === 'dark' ? '#fff' : '#000'
+                    }} 
+                  />
+                  <Legend />
+                </RePieChart>
+              </ResponsiveContainer>
+            )}
 
-          {vizTab === 'line' && canShowCharts && (
-            <ResponsiveContainer width="100%" height="100%">
-              <ReLineChart data={chartData}>
-                <CartesianGrid strokeDasharray="3 3" stroke="#374151" />
-                <XAxis dataKey="name" stroke="#9ca3af" />
-                <YAxis stroke="#9ca3af" />
-                <Tooltip 
-                  contentStyle={{ 
-                    backgroundColor: '#1f2937', 
-                    border: '1px solid #374151',
-                    borderRadius: '8px'
-                  }} 
-                />
-                <Legend />
-                <Line 
-                  type="monotone" 
-                  dataKey="value" 
-                  stroke="#10b981" 
-                  strokeWidth={3}
-                  dot={{ fill: '#10b981', r: 5 }}
-                  activeDot={{ r: 7 }}
-                />
-              </ReLineChart>
-            </ResponsiveContainer>
-          )}
-        </div>
+            {vizTab === 'line' && canShowCharts && (
+              <ResponsiveContainer width="100%" height="100%">
+                <ReLineChart data={chartData}>
+                  <CartesianGrid strokeDasharray="3 3" stroke={theme === 'dark' ? '#374151' : '#e5e7eb'} />
+                  <XAxis dataKey="name" stroke={theme === 'dark' ? '#9ca3af' : '#6b7280'} />
+                  <YAxis stroke={theme === 'dark' ? '#9ca3af' : '#6b7280'} />
+                  <Tooltip 
+                    contentStyle={{ 
+                      backgroundColor: theme === 'dark' ? '#1f2937' : '#ffffff', 
+                      border: `1px solid ${theme === 'dark' ? '#374151' : '#e5e7eb'}`,
+                      borderRadius: '8px',
+                      color: theme === 'dark' ? '#fff' : '#000'
+                    }} 
+                  />
+                  <Legend />
+                  <Line 
+                    type="monotone" 
+                    dataKey="value" 
+                    stroke="#10b981" 
+                    strokeWidth={3}
+                    dot={{ fill: '#10b981', r: 5 }}
+                    activeDot={{ r: 7 }}
+                  />
+                </ReLineChart>
+              </ResponsiveContainer>
+            )}
+          </div>
 
-        <div className="px-6 py-4 border-t border-gray-700">
-          <div className="grid grid-cols-2 gap-4">
-            <div className="bg-gray-900/50 border border-gray-700 p-3 rounded-lg">
-              <div className="text-xs text-gray-400 mb-1">Total Records</div>
-              <div className="text-2xl font-bold text-white">{data.length}</div>
-            </div>
-            <div className="bg-gray-900/50 border border-gray-700 p-3 rounded-lg">
-              <div className="text-xs text-gray-400 mb-1">Fields</div>
-              <div className="text-2xl font-bold text-white">{columns.length}</div>
+          <div className={`px-6 py-4 ${theme === 'dark' ? 'border-slate-700' : 'border-gray-200'} border-t`}>
+            <div className="grid grid-cols-2 gap-4">
+              <div className={`${theme === 'dark' ? 'bg-slate-800/50 border-slate-700' : 'bg-gray-50 border-gray-200'} border p-4 rounded-xl`}>
+                <div className={`text-xs ${theme === 'dark' ? 'text-gray-400' : 'text-gray-600'} mb-1 font-medium`}>Total Records</div>
+                <div className={`text-2xl font-bold ${theme === 'dark' ? 'text-white' : 'text-gray-900'}`}>{data.length}</div>
+              </div>
+              <div className={`${theme === 'dark' ? 'bg-slate-800/50 border-slate-700' : 'bg-gray-50 border-gray-200'} border p-4 rounded-xl`}>
+                <div className={`text-xs ${theme === 'dark' ? 'text-gray-400' : 'text-gray-600'} mb-1 font-medium`}>Fields</div>
+                <div className={`text-2xl font-bold ${theme === 'dark' ? 'text-white' : 'text-gray-900'}`}>{columns.length}</div>
+              </div>
             </div>
           </div>
         </div>
-      </div>
+      </>
     );
   };
 
   if (connectionStatus === 'disconnected') {
     return (
-      <div className="min-h-screen bg-gradient-to-br from-gray-900 via-gray-800 to-gray-900 flex items-center justify-center p-6">
+      <div className={`min-h-screen ${theme === 'dark' ? 'bg-gradient-to-br from-slate-950 via-slate-900 to-slate-950' : 'bg-gradient-to-br from-gray-50 via-white to-gray-50'} flex items-center justify-center p-6 transition-colors duration-300`}>
+        <button
+          onClick={toggleTheme}
+          className={`fixed top-6 right-6 p-3 ${theme === 'dark' ? 'bg-slate-800 hover:bg-slate-700' : 'bg-white hover:bg-gray-100'} rounded-xl shadow-lg transition-all z-50 border ${theme === 'dark' ? 'border-slate-700' : 'border-gray-200'}`}
+        >
+          {theme === 'dark' ? (
+            <Sun className="w-5 h-5 text-yellow-400" />
+          ) : (
+            <Moon className="w-5 h-5 text-slate-700" />
+          )}
+        </button>
+
         <div className="w-full max-w-2xl">
           <div className="text-center mb-8">
             <div className="w-20 h-20 bg-gradient-to-br from-blue-500 via-purple-500 to-pink-500 rounded-3xl flex items-center justify-center mx-auto mb-6 shadow-2xl animate-pulse">
               <Database className="w-10 h-10 text-white" />
             </div>
-            <h1 className="text-4xl font-bold text-white mb-3 bg-gradient-to-r from-blue-400 to-purple-400 bg-clip-text text-transparent">
-              Connect Your Database
+            <h1 className={`text-5xl font-black ${theme === 'dark' ? 'text-white' : 'text-gray-900'} mb-3 bg-gradient-to-r from-blue-600 to-purple-600 bg-clip-text text-transparent`}>
+              Database Studio
             </h1>
-            <p className="text-gray-400 text-lg">Start querying with AI-powered insights</p>
+            <p className={`${theme === 'dark' ? 'text-gray-400' : 'text-gray-600'} text-lg font-medium`}>Query with AI-powered insights</p>
           </div>
 
-          <div className="bg-gray-800/50 backdrop-blur-sm border border-gray-700 rounded-3xl p-8 shadow-2xl">
+          <div className={`${theme === 'dark' ? 'bg-slate-900/80 border-slate-700' : 'bg-white/80 border-gray-200'} backdrop-blur-xl border rounded-3xl p-8 shadow-2xl`}>
             <div className="space-y-5">
               <div>
-                <label className="block text-sm font-semibold text-gray-300 mb-3">Database Type</label>
+                <label className={`block text-sm font-bold ${theme === 'dark' ? 'text-gray-200' : 'text-gray-800'} mb-3`}>Database Type</label>
                 <div className="grid grid-cols-2 gap-3">
                   {[
-                    { value: 'postgresql', label: 'PostgreSQL' },
-                    { value: 'mysql', label: 'MySQL' },
-                    { value: 'mongodb', label: 'MongoDB' },
-                    { value: 'sqlite', label: 'SQLite' }
-                  ].map(({ value, label }) => (
+                    { value: 'postgresql', label: 'PostgreSQL', icon: <Database className="w-5 h-5" /> },
+                    { value: 'mysql', label: 'MySQL', icon: <Database className="w-5 h-5" /> },
+                    { value: 'mongodb', label: 'MongoDB', icon: <Layers className="w-5 h-5" /> },
+                    { value: 'sqlite', label: 'SQLite', icon: <HardDrive className="w-5 h-5" /> }
+                  ].map(({ value, label, icon }) => (
                     <button
                       key={value}
                       onClick={() => handleDbTypeChange(value)}
-                      className={`p-4 rounded-xl border-2 transition-all ${
+                      className={`p-4 rounded-xl border-2 transition-all flex items-center justify-center gap-2 ${
                         dbConfig.dbType === value
-                          ? 'border-blue-500 bg-blue-500/20'
-                          : 'border-gray-700 bg-gray-900/50 hover:border-gray-600'
+                          ? 'border-blue-500 bg-gradient-to-br from-blue-500/20 to-purple-500/20 shadow-lg'
+                          : theme === 'dark' ? 'border-slate-700 bg-slate-800/50 hover:border-slate-600' : 'border-gray-200 bg-gray-50 hover:border-gray-300'
                       }`}
                     >
-                      <span className={`font-medium ${dbConfig.dbType === value ? 'text-white' : 'text-gray-400'}`}>
+                      {icon}
+                      <span className={`font-semibold ${dbConfig.dbType === value ? (theme === 'dark' ? 'text-white' : 'text-gray-900') : (theme === 'dark' ? 'text-gray-400' : 'text-gray-600')}`}>
                         {label}
                       </span>
                     </button>
@@ -986,18 +1087,18 @@ function App() {
 
               {dbConfig.dbType !== 'sqlite' && (
                 <div>
-                  <label className="block text-sm font-semibold text-gray-300 mb-3">Connection Type</label>
+                  <label className={`block text-sm font-bold ${theme === 'dark' ? 'text-gray-200' : 'text-gray-800'} mb-3`}>Connection Type</label>
                   <div className="grid grid-cols-2 gap-3">
                     <button
                       onClick={() => setDbConfig({...dbConfig, isCloud: false, connectionString: ''})}
                       className={`p-4 rounded-xl border-2 transition-all flex items-center justify-center gap-2 ${
                         !dbConfig.isCloud
-                          ? 'border-blue-500 bg-blue-500/20'
-                          : 'border-gray-700 bg-gray-900/50 hover:border-gray-600'
+                          ? 'border-blue-500 bg-gradient-to-br from-blue-500/20 to-cyan-500/20 shadow-lg'
+                          : theme === 'dark' ? 'border-slate-700 bg-slate-800/50 hover:border-slate-600' : 'border-gray-200 bg-gray-50 hover:border-gray-300'
                       }`}
                     >
                       <HardDrive className="w-5 h-5" />
-                      <span className={`font-medium ${!dbConfig.isCloud ? 'text-white' : 'text-gray-400'}`}>
+                      <span className={`font-semibold ${!dbConfig.isCloud ? (theme === 'dark' ? 'text-white' : 'text-gray-900') : (theme === 'dark' ? 'text-gray-400' : 'text-gray-600')}`}>
                         Localhost
                       </span>
                     </button>
@@ -1005,12 +1106,12 @@ function App() {
                       onClick={() => setDbConfig({...dbConfig, isCloud: true, host: '', port: ''})}
                       className={`p-4 rounded-xl border-2 transition-all flex items-center justify-center gap-2 ${
                         dbConfig.isCloud
-                          ? 'border-purple-500 bg-purple-500/20'
-                          : 'border-gray-700 bg-gray-900/50 hover:border-gray-600'
+                          ? 'border-purple-500 bg-gradient-to-br from-purple-500/20 to-pink-500/20 shadow-lg'
+                          : theme === 'dark' ? 'border-slate-700 bg-slate-800/50 hover:border-slate-600' : 'border-gray-200 bg-gray-50 hover:border-gray-300'
                       }`}
                     >
                       <Cloud className="w-5 h-5" />
-                      <span className={`font-medium ${dbConfig.isCloud ? 'text-white' : 'text-gray-400'}`}>
+                      <span className={`font-semibold ${dbConfig.isCloud ? (theme === 'dark' ? 'text-white' : 'text-gray-900') : (theme === 'dark' ? 'text-gray-400' : 'text-gray-600')}`}>
                         Cloud
                       </span>
                     </button>
@@ -1020,16 +1121,16 @@ function App() {
 
               {dbConfig.isCloud && dbConfig.dbType === 'mongodb' && (
                 <div>
-                  <label className="block text-sm font-semibold text-gray-300 mb-2">
+                  <label className={`block text-sm font-bold ${theme === 'dark' ? 'text-gray-200' : 'text-gray-800'} mb-2`}>
                     Connection String
-                    <span className="text-xs text-gray-500 ml-2">(MongoDB Atlas, etc.)</span>
+                    <span className={`text-xs ${theme === 'dark' ? 'text-gray-500' : 'text-gray-500'} ml-2 font-normal`}>(MongoDB Atlas, etc.)</span>
                   </label>
                   <input
                     type="text"
                     value={dbConfig.connectionString}
                     onChange={(e) => setDbConfig({...dbConfig, connectionString: e.target.value})}
                     placeholder="mongodb+srv://username:password@cluster.mongodb.net/database"
-                    className="w-full px-4 py-3 bg-gray-900 border border-gray-700 rounded-xl text-white placeholder-gray-500 focus:outline-none focus:ring-2 focus:ring-purple-500"
+                    className={`w-full px-4 py-3 ${theme === 'dark' ? 'bg-slate-800 border-slate-700 text-white placeholder-gray-500' : 'bg-white border-gray-200 text-gray-900 placeholder-gray-400'} border rounded-xl focus:outline-none focus:ring-2 focus:ring-purple-500 font-mono text-sm`}
                   />
                 </div>
               )}
@@ -1038,55 +1139,45 @@ function App() {
                 <>
                   <div className="grid grid-cols-3 gap-4">
                     <div className="col-span-2">
-                      <label className="block text-sm font-semibold text-gray-300 mb-2">Host</label>
-                      <input
-                        type="text"
-                        value={dbConfig.host}
-                        onChange={(e) => setDbConfig({...dbConfig, host: e.target.value})}
-                        placeholder="localhost"
-                        className="w-full px-4 py-3 bg-gray-900 border border-gray-700 rounded-xl text-white placeholder-gray-500 focus:outline-none focus:ring-2 focus:ring-blue-500"
-                      />
-                    </div>
-                    <div>
-                      <label className="block text-sm font-semibold text-gray-300 mb-2">Port</label>
+                      <label className={`block text-sm font-bold ${theme === 'dark' ? 'text-gray-200' : 'text-gray-800'} mb-2`}>Host</label>
                       <input
                         type="text"
                         value={dbConfig.port}
                         onChange={(e) => setDbConfig({...dbConfig, port: e.target.value})}
                         placeholder={getDefaultPort(dbConfig.dbType)}
-                        className="w-full px-4 py-3 bg-gray-900 border border-gray-700 rounded-xl text-white placeholder-gray-500 focus:outline-none focus:ring-2 focus:ring-blue-500"
+                        className={`w-full px-4 py-3 ${theme === 'dark' ? 'bg-slate-800 border-slate-700 text-white placeholder-gray-500' : 'bg-white border-gray-200 text-gray-900 placeholder-gray-400'} border rounded-xl focus:outline-none focus:ring-2 focus:ring-blue-500`}
                       />
                     </div>
                   </div>
 
                   <div>
-                    <label className="block text-sm font-semibold text-gray-300 mb-2">Database Name</label>
+                    <label className={`block text-sm font-bold ${theme === 'dark' ? 'text-gray-200' : 'text-gray-800'} mb-2`}>Database Name</label>
                     <input
                       type="text"
                       value={dbConfig.database}
                       onChange={(e) => setDbConfig({...dbConfig, database: e.target.value})}
                       placeholder="mydb"
-                      className="w-full px-4 py-3 bg-gray-900 border border-gray-700 rounded-xl text-white placeholder-gray-500 focus:outline-none focus:ring-2 focus:ring-blue-500"
+                      className={`w-full px-4 py-3 ${theme === 'dark' ? 'bg-slate-800 border-slate-700 text-white placeholder-gray-500' : 'bg-white border-gray-200 text-gray-900 placeholder-gray-400'} border rounded-xl focus:outline-none focus:ring-2 focus:ring-blue-500`}
                     />
                   </div>
                   <div>
-                    <label className="block text-sm font-semibold text-gray-300 mb-2">Username</label>
+                    <label className={`block text-sm font-bold ${theme === 'dark' ? 'text-gray-200' : 'text-gray-800'} mb-2`}>Username</label>
                     <input
                       type="text"
                       value={dbConfig.username}
                       onChange={(e) => setDbConfig({...dbConfig, username: e.target.value})}
                       placeholder="postgres"
-                      className="w-full px-4 py-3 bg-gray-900 border border-gray-700 rounded-xl text-white placeholder-gray-500 focus:outline-none focus:ring-2 focus:ring-blue-500"
+                      className={`w-full px-4 py-3 ${theme === 'dark' ? 'bg-slate-800 border-slate-700 text-white placeholder-gray-500' : 'bg-white border-gray-200 text-gray-900 placeholder-gray-400'} border rounded-xl focus:outline-none focus:ring-2 focus:ring-blue-500`}
                     />
                   </div>
                   <div>
-                    <label className="block text-sm font-semibold text-gray-300 mb-2">Password</label>
+                    <label className={`block text-sm font-bold ${theme === 'dark' ? 'text-gray-200' : 'text-gray-800'} mb-2`}>Password</label>
                     <input
                       type="password"
                       value={dbConfig.password}
                       onChange={(e) => setDbConfig({...dbConfig, password: e.target.value})}
                       placeholder="••••••••"
-                      className="w-full px-4 py-3 bg-gray-900 border border-gray-700 rounded-xl text-white placeholder-gray-500 focus:outline-none focus:ring-2 focus:ring-blue-500"
+                      className={`w-full px-4 py-3 ${theme === 'dark' ? 'bg-slate-800 border-slate-700 text-white placeholder-gray-500' : 'bg-white border-gray-200 text-gray-900 placeholder-gray-400'} border rounded-xl focus:outline-none focus:ring-2 focus:ring-blue-500`}
                     />
                   </div>
                 </>
@@ -1096,55 +1187,55 @@ function App() {
                 <>
                   <div className="grid grid-cols-3 gap-4">
                     <div className="col-span-2">
-                      <label className="block text-sm font-semibold text-gray-300 mb-2">Host</label>
+                      <label className={`block text-sm font-bold ${theme === 'dark' ? 'text-gray-200' : 'text-gray-800'} mb-2`}>Host</label>
                       <input
                         type="text"
                         value={dbConfig.host}
                         onChange={(e) => setDbConfig({...dbConfig, host: e.target.value})}
                         placeholder="your-db.cloud.provider.com"
-                        className="w-full px-4 py-3 bg-gray-900 border border-gray-700 rounded-xl text-white placeholder-gray-500 focus:outline-none focus:ring-2 focus:ring-purple-500"
+                        className={`w-full px-4 py-3 ${theme === 'dark' ? 'bg-slate-800 border-slate-700 text-white placeholder-gray-500' : 'bg-white border-gray-200 text-gray-900 placeholder-gray-400'} border rounded-xl focus:outline-none focus:ring-2 focus:ring-purple-500`}
                       />
                     </div>
                     <div>
-                      <label className="block text-sm font-semibold text-gray-300 mb-2">Port</label>
+                      <label className={`block text-sm font-bold ${theme === 'dark' ? 'text-gray-200' : 'text-gray-800'} mb-2`}>Port</label>
                       <input
                         type="text"
                         value={dbConfig.port}
                         onChange={(e) => setDbConfig({...dbConfig, port: e.target.value})}
                         placeholder={getDefaultPort(dbConfig.dbType)}
-                        className="w-full px-4 py-3 bg-gray-900 border border-gray-700 rounded-xl text-white placeholder-gray-500 focus:outline-none focus:ring-2 focus:ring-purple-500"
+                        className={`w-full px-4 py-3 ${theme === 'dark' ? 'bg-slate-800 border-slate-700 text-white placeholder-gray-500' : 'bg-white border-gray-200 text-gray-900 placeholder-gray-400'} border rounded-xl focus:outline-none focus:ring-2 focus:ring-purple-500`}
                       />
                     </div>
                   </div>
 
                   <div>
-                    <label className="block text-sm font-semibold text-gray-300 mb-2">Database Name</label>
+                    <label className={`block text-sm font-bold ${theme === 'dark' ? 'text-gray-200' : 'text-gray-800'} mb-2`}>Database Name</label>
                     <input
                       type="text"
                       value={dbConfig.database}
                       onChange={(e) => setDbConfig({...dbConfig, database: e.target.value})}
                       placeholder="mydb"
-                      className="w-full px-4 py-3 bg-gray-900 border border-gray-700 rounded-xl text-white placeholder-gray-500 focus:outline-none focus:ring-2 focus:ring-purple-500"
+                      className={`w-full px-4 py-3 ${theme === 'dark' ? 'bg-slate-800 border-slate-700 text-white placeholder-gray-500' : 'bg-white border-gray-200 text-gray-900 placeholder-gray-400'} border rounded-xl focus:outline-none focus:ring-2 focus:ring-purple-500`}
                     />
                   </div>
                   <div>
-                    <label className="block text-sm font-semibold text-gray-300 mb-2">Username</label>
+                    <label className={`block text-sm font-bold ${theme === 'dark' ? 'text-gray-200' : 'text-gray-800'} mb-2`}>Username</label>
                     <input
                       type="text"
                       value={dbConfig.username}
                       onChange={(e) => setDbConfig({...dbConfig, username: e.target.value})}
                       placeholder="admin"
-                      className="w-full px-4 py-3 bg-gray-900 border border-gray-700 rounded-xl text-white placeholder-gray-500 focus:outline-none focus:ring-2 focus:ring-purple-500"
+                      className={`w-full px-4 py-3 ${theme === 'dark' ? 'bg-slate-800 border-slate-700 text-white placeholder-gray-500' : 'bg-white border-gray-200 text-gray-900 placeholder-gray-400'} border rounded-xl focus:outline-none focus:ring-2 focus:ring-purple-500`}
                     />
                   </div>
                   <div>
-                    <label className="block text-sm font-semibold text-gray-300 mb-2">Password</label>
+                    <label className={`block text-sm font-bold ${theme === 'dark' ? 'text-gray-200' : 'text-gray-800'} mb-2`}>Password</label>
                     <input
                       type="password"
                       value={dbConfig.password}
                       onChange={(e) => setDbConfig({...dbConfig, password: e.target.value})}
                       placeholder="••••••••"
-                      className="w-full px-4 py-3 bg-gray-900 border border-gray-700 rounded-xl text-white placeholder-gray-500 focus:outline-none focus:ring-2 focus:ring-purple-500"
+                      className={`w-full px-4 py-3 ${theme === 'dark' ? 'bg-slate-800 border-slate-700 text-white placeholder-gray-500' : 'bg-white border-gray-200 text-gray-900 placeholder-gray-400'} border rounded-xl focus:outline-none focus:ring-2 focus:ring-purple-500`}
                     />
                   </div>
                 </>
@@ -1152,13 +1243,13 @@ function App() {
 
               {dbConfig.dbType === 'sqlite' && (
                 <div>
-                  <label className="block text-sm font-semibold text-gray-300 mb-2">Database File Path</label>
+                  <label className={`block text-sm font-bold ${theme === 'dark' ? 'text-gray-200' : 'text-gray-800'} mb-2`}>Database File Path</label>
                   <input
                     type="text"
                     value={dbConfig.database}
                     onChange={(e) => setDbConfig({...dbConfig, database: e.target.value})}
                     placeholder="/path/to/database.db"
-                    className="w-full px-4 py-3 bg-gray-900 border border-gray-700 rounded-xl text-white placeholder-gray-500 focus:outline-none focus:ring-2 focus:ring-blue-500"
+                    className={`w-full px-4 py-3 ${theme === 'dark' ? 'bg-slate-800 border-slate-700 text-white placeholder-gray-500' : 'bg-white border-gray-200 text-gray-900 placeholder-gray-400'} border rounded-xl focus:outline-none focus:ring-2 focus:ring-blue-500 font-mono text-sm`}
                   />
                 </div>
               )}
@@ -1171,7 +1262,7 @@ function App() {
                   (dbConfig.dbType !== 'sqlite' && !dbConfig.isCloud && (!dbConfig.database || !dbConfig.username)) ||
                   (dbConfig.dbType !== 'sqlite' && dbConfig.isCloud && dbConfig.dbType !== 'mongodb' && (!dbConfig.host || !dbConfig.database || !dbConfig.username))
                 }
-                className="w-full py-4 bg-gradient-to-r from-blue-600 to-purple-600 hover:from-blue-700 hover:to-purple-700 disabled:from-gray-700 disabled:to-gray-700 disabled:cursor-not-allowed rounded-xl font-semibold text-white shadow-lg transition-all"
+                className="w-full py-4 bg-gradient-to-r from-blue-600 to-purple-600 hover:from-blue-700 hover:to-purple-700 disabled:from-gray-700 disabled:to-gray-700 disabled:cursor-not-allowed rounded-xl font-bold text-white shadow-xl hover:shadow-2xl transition-all text-lg"
               >
                 Connect Database
               </button>
@@ -1184,16 +1275,16 @@ function App() {
 
   if (connectionStatus === 'connecting') {
     return (
-      <div className="h-screen bg-gradient-to-br from-gray-900 via-gray-800 to-gray-900 flex items-center justify-center">
+      <div className={`h-screen ${theme === 'dark' ? 'bg-gradient-to-br from-slate-950 via-slate-900 to-slate-950' : 'bg-gradient-to-br from-gray-50 via-white to-gray-50'} flex items-center justify-center`}>
         <div className="text-center">
           <Loader className="w-12 h-12 text-blue-500 animate-spin mx-auto mb-4" />
-          <p className="text-xl text-white">Connecting to database...</p>
+          <p className={`text-xl ${theme === 'dark' ? 'text-white' : 'text-gray-900'} font-semibold`}>Connecting to database...</p>
         </div>
       </div>
     );
   }
 
-  return (
+return (
     <div className="h-screen bg-gradient-to-br from-gray-900 via-gray-800 to-gray-900 flex flex-col">
       {showERDiagram && (
         <div className="fixed inset-0 bg-black/80 backdrop-blur-sm z-50 flex items-center justify-center p-4">
@@ -1220,46 +1311,59 @@ function App() {
         </div>
       )}
 
-      <div className="bg-gray-800/80 backdrop-blur-xl border-b border-gray-700 shadow-2xl z-10">
+      <div className={`${theme === 'dark' ? 'bg-slate-900/95 border-slate-700' : 'bg-white/95 border-gray-200'} backdrop-blur-xl border-b shadow-2xl z-10`}>
         <div className="px-6 py-4">
           <div className="flex items-center justify-between">
             <div className="flex items-center gap-4">
               {!sidebarOpen && (
                 <button
                   onClick={() => setSidebarOpen(true)}
-                  className="p-2 hover:bg-gray-700 rounded-lg transition-colors"
+                  className={`p-2 ${theme === 'dark' ? 'hover:bg-slate-800' : 'hover:bg-gray-100'} rounded-lg transition-colors`}
                 >
-                  <Menu className="w-5 h-5 text-gray-400" />
+                  <Menu className={`w-5 h-5 ${theme === 'dark' ? 'text-gray-400' : 'text-gray-600'}`} />
                 </button>
               )}
-              <div className="w-10 h-10 bg-gradient-to-br from-blue-500 to-purple-600 rounded-lg flex items-center justify-center">
-                <Database className="w-6 h-6 text-white" />
-              </div>
-              <div>
-                <h1 className="text-lg font-bold text-white flex items-center gap-2">
-                  AI Database Assistant
-                </h1>
-                <div className="flex items-center gap-3">
-                  <div className="flex items-center gap-2">
-                    <div className="w-2 h-2 bg-green-500 rounded-full animate-pulse"></div>
-                    <p className="text-xs text-gray-400">
-                      {dbInfo?.name} ({dbInfo?.type})
-                    </p>
+              <div className="flex items-center gap-3">
+                <div className="w-12 h-12 bg-gradient-to-br from-blue-500 via-purple-500 to-pink-500 rounded-xl flex items-center justify-center shadow-lg">
+                  <Database className="w-7 h-7 text-white" />
+                </div>
+                <div>
+                  <h1 className={`text-lg font-black ${theme === 'dark' ? 'text-white' : 'text-gray-900'} flex items-center gap-2`}>
+                    Database Studio
+                  </h1>
+                  <div className="flex items-center gap-3">
+                    <div className="flex items-center gap-2">
+                      <div className="w-2 h-2 bg-emerald-500 rounded-full animate-pulse shadow-lg shadow-emerald-500/50"></div>
+                      <p className={`text-xs ${theme === 'dark' ? 'text-gray-400' : 'text-gray-600'} font-medium`}>
+                        {dbInfo?.name} <span className="font-mono">({dbInfo?.type})</span>
+                      </p>
+                    </div>
                   </div>
                 </div>
               </div>
             </div>
             <div className="flex items-center gap-3">
               <button
+                onClick={toggleTheme}
+                className={`p-2.5 ${theme === 'dark' ? 'bg-slate-800 hover:bg-slate-700' : 'bg-gray-100 hover:bg-gray-200'} rounded-lg transition-all shadow-lg`}
+                title={theme === 'dark' ? 'Switch to Light Mode' : 'Switch to Dark Mode'}
+              >
+                {theme === 'dark' ? (
+                  <Sun className="w-5 h-5 text-yellow-400" />
+                ) : (
+                  <Moon className="w-5 h-5 text-slate-700" />
+                )}
+              </button>
+              <button
                 onClick={handleNewChat}
-                className="px-4 py-2 bg-gray-700 hover:bg-gray-600 rounded-lg text-sm font-semibold text-white flex items-center gap-2 transition-colors"
+                className={`px-4 py-2.5 ${theme === 'dark' ? 'bg-slate-800 hover:bg-slate-700' : 'bg-gray-100 hover:bg-gray-200'} rounded-lg text-sm font-bold ${theme === 'dark' ? 'text-white' : 'text-gray-900'} flex items-center gap-2 transition-all shadow-lg`}
               >
                 <MessageSquarePlus className="w-4 h-4" />
                 New Chat
               </button>
               <button
                 onClick={handleDisconnect}
-                className="px-4 py-2 bg-red-600 hover:bg-red-700 rounded-lg text-sm font-semibold text-white transition-colors"
+                className="px-4 py-2.5 bg-gradient-to-r from-red-600 to-rose-600 hover:from-red-700 hover:to-rose-700 rounded-lg text-sm font-bold text-white transition-all shadow-lg hover:shadow-xl"
               >
                 Disconnect
               </button>
@@ -1268,32 +1372,45 @@ function App() {
         </div>
       </div>
 
-      <div className="flex-1 flex overflow-hidden">
+      <div className="flex-1 flex overflow-hidden relative">
         {renderSchemaExplorer()}
 
-        <div className={`${activeVisualization ? 'w-1/2' : 'flex-1'} flex flex-col transition-all duration-300`}>
+        <div 
+          className="flex flex-col transition-all duration-300 relative"
+          style={{ 
+            width: activeVisualization 
+              ? `${100 - vizWidth}%` 
+              : sidebarOpen 
+                ? `calc(100% - ${sidebarWidth}px)` 
+                : '100%' 
+          }}
+        >
           <div className="flex-1 overflow-y-auto">
-            <div className="max-w-4xl mx-auto px-6 py-6">
+            <div className="max-w-5xl mx-auto px-6 py-6">
               {messages.length === 0 || (messages.length === 1 && messages[0].type === 'system') ? (
-                <div className="flex flex-col items-center justify-center h-full text-center">
-                  <Sparkles className="w-16 h-16 text-blue-400 mb-4" />
-                  <h2 className="text-2xl font-bold text-white mb-2">Start Querying</h2>
-                  <p className="text-gray-400 mb-6">Ask questions and see visualizations</p>
+                <div className="flex flex-col items-center justify-center h-full text-center py-20">
+                  <div className="w-20 h-20 bg-gradient-to-br from-blue-500 via-purple-500 to-pink-500 rounded-2xl flex items-center justify-center mb-6 shadow-2xl animate-pulse">
+                    <Sparkles className="w-10 h-10 text-white" />
+                  </div>
+                  <h2 className={`text-3xl font-black ${theme === 'dark' ? 'text-white' : 'text-gray-900'} mb-3`}>Start Querying</h2>
+                  <p className={`${theme === 'dark' ? 'text-gray-400' : 'text-gray-600'} mb-8 text-lg`}>Ask questions and see beautiful visualizations</p>
                   
                   {suggestions.length > 0 && (
-                    <div className="w-full max-w-2xl mt-8">
-                      <div className="flex items-center gap-2 mb-4">
-                        <Lightbulb className="w-5 h-5 text-yellow-400" />
-                        <h3 className="text-sm font-semibold text-gray-300">Suggested Queries</h3>
+                    <div className="w-full max-w-3xl mt-8">
+                      <div className="flex items-center gap-2 mb-5">
+                        <div className="p-2 bg-gradient-to-br from-yellow-500 to-orange-500 rounded-lg">
+                          <Lightbulb className="w-5 h-5 text-white" />
+                        </div>
+                        <h3 className={`text-sm font-bold ${theme === 'dark' ? 'text-gray-200' : 'text-gray-800'}`}>Suggested Queries</h3>
                       </div>
                       <div className="grid gap-3">
                         {suggestions.map((suggestion, idx) => (
                           <button
                             key={idx}
                             onClick={() => handleSuggestionClick(suggestion)}
-                            className="w-full p-4 bg-gray-800/50 hover:bg-gray-700/50 border border-gray-700 hover:border-blue-500 rounded-xl text-left transition-all group"
+                            className={`w-full p-4 ${theme === 'dark' ? 'bg-slate-800/50 hover:bg-slate-700/50 border-slate-700' : 'bg-white hover:bg-gray-50 border-gray-200'} border hover:border-blue-500 rounded-xl text-left transition-all group shadow-lg hover:shadow-xl`}
                           >
-                            <p className="text-sm text-gray-300 group-hover:text-white transition-colors">
+                            <p className={`text-sm ${theme === 'dark' ? 'text-gray-300 group-hover:text-white' : 'text-gray-700 group-hover:text-gray-900'} transition-colors font-medium`}>
                               {suggestion}
                             </p>
                           </button>
@@ -1305,41 +1422,45 @@ function App() {
               ) : (
                 <>
                   {messages.map((message, idx) => (
-                    <div key={idx} className="mb-4">
+                    <div key={idx} className="mb-5">
                       {message.type === 'user' ? (
                         <div className="flex justify-end">
-                          <div className="bg-blue-600 text-white px-4 py-2 rounded-2xl rounded-tr-sm max-w-xl">
-                            <p className="text-sm">{message.content}</p>
+                          <div className="bg-gradient-to-r from-blue-600 to-purple-600 text-white px-5 py-3 rounded-2xl rounded-tr-sm max-w-xl shadow-lg">
+                            <p className="text-sm font-medium">{message.content}</p>
                           </div>
                         </div>
                       ) : message.type === 'system' ? (
                         <div className="flex justify-center">
-                          <div className="bg-green-900/30 border border-green-700/50 px-4 py-2 rounded-full">
-                            <p className="text-xs text-green-300">{message.content}</p>
+                          <div className={`${theme === 'dark' ? 'bg-emerald-900/30 border-emerald-700/50' : 'bg-emerald-50 border-emerald-200'} border px-4 py-2 rounded-full shadow-lg`}>
+                            <p className={`text-xs ${theme === 'dark' ? 'text-emerald-300' : 'text-emerald-700'} font-semibold`}>{message.content}</p>
                           </div>
                         </div>
                       ) : message.type === 'error' ? (
                         <div className="flex justify-start">
-                          <div className="bg-red-900/30 border border-red-700 px-4 py-2 rounded-2xl rounded-tl-sm max-w-xl">
-                            <p className="text-sm text-red-200">{message.content}</p>
+                          <div className={`${theme === 'dark' ? 'bg-red-900/30 border-red-700' : 'bg-red-50 border-red-200'} border px-5 py-3 rounded-2xl rounded-tl-sm max-w-xl shadow-lg`}>
+                            <p className={`text-sm ${theme === 'dark' ? 'text-red-200' : 'text-red-700'} font-medium`}>{message.content}</p>
                           </div>
                         </div>
                       ) : (
                         <div className="flex justify-start">
-                          <div className="bg-gray-800 border border-gray-700 px-4 py-3 rounded-2xl rounded-tl-sm max-w-2xl">
-                            <p className="text-sm text-gray-300 mb-2">{message.content.summary}</p>
+                          <div className={`${theme === 'dark' ? 'bg-slate-800 border-slate-700' : 'bg-white border-gray-200'} border px-5 py-4 rounded-2xl rounded-tl-sm max-w-3xl shadow-lg`}>
+                            <p className={`text-sm ${theme === 'dark' ? 'text-gray-300' : 'text-gray-700'} mb-3 font-medium`}>{message.content.summary}</p>
                             {message.content.query && (
-                              <div className="mt-2">
-                                <div className="flex items-center justify-between mb-1">
-                                  <span className="text-xs text-gray-400">Query</span>
+                              <div className="mt-3">
+                                <div className="flex items-center justify-between mb-2">
+                                  <span className={`text-xs ${theme === 'dark' ? 'text-gray-400' : 'text-gray-600'} font-bold flex items-center gap-1`}>
+                                    <Code2 className="w-3 h-3" />
+                                    Query
+                                  </span>
                                   <button
                                     onClick={() => copyToClipboard(message.content.query)}
-                                    className="text-xs text-gray-400 hover:text-gray-300"
+                                    className={`text-xs ${theme === 'dark' ? 'text-gray-400 hover:text-gray-300' : 'text-gray-600 hover:text-gray-900'} transition-colors flex items-center gap-1`}
                                   >
                                     <Copy className="w-3 h-3" />
+                                    Copy
                                   </button>
                                 </div>
-                                <pre className="bg-gray-900 p-2 rounded text-xs text-green-400 overflow-x-auto">
+                                <pre className={`${theme === 'dark' ? 'bg-slate-900 text-emerald-400' : 'bg-gray-50 text-emerald-600'} p-3 rounded-lg text-xs overflow-x-auto font-mono shadow-inner`}>
                                   {message.content.query}
                                 </pre>
                               </div>
@@ -1350,26 +1471,28 @@ function App() {
                     </div>
                   ))}
                   {loading && (
-                    <div className="flex items-center gap-2 text-gray-400">
+                    <div className={`flex items-center gap-2 ${theme === 'dark' ? 'text-gray-400' : 'text-gray-600'}`}>
                       <Loader className="w-4 h-4 animate-spin" />
-                      <span className="text-sm">Processing...</span>
+                      <span className="text-sm font-medium">Processing your query...</span>
                     </div>
                   )}
                   
                   {!loading && suggestions.length > 0 && messages.length > 1 && (
-                    <div className="mt-6 p-4 bg-gray-800/30 border border-gray-700 rounded-xl">
-                      <div className="flex items-center gap-2 mb-3">
-                        <Lightbulb className="w-4 h-4 text-yellow-400" />
-                        <h3 className="text-xs font-semibold text-gray-300">What to ask next?</h3>
+                    <div className={`mt-8 p-5 ${theme === 'dark' ? 'bg-slate-800/30 border-slate-700' : 'bg-gray-50 border-gray-200'} border rounded-xl shadow-lg`}>
+                      <div className="flex items-center gap-2 mb-4">
+                        <div className="p-1.5 bg-gradient-to-br from-yellow-500 to-orange-500 rounded-lg">
+                          <Lightbulb className="w-4 h-4 text-white" />
+                        </div>
+                        <h3 className={`text-xs font-bold ${theme === 'dark' ? 'text-gray-200' : 'text-gray-800'}`}>What to ask next?</h3>
                       </div>
                       <div className="grid gap-2">
                         {suggestions.map((suggestion, idx) => (
                           <button
                             key={idx}
                             onClick={() => handleSuggestionClick(suggestion)}
-                            className="w-full p-3 bg-gray-800/50 hover:bg-gray-700/50 border border-gray-700 hover:border-blue-500 rounded-lg text-left transition-all group"
+                            className={`w-full p-3 ${theme === 'dark' ? 'bg-slate-800/50 hover:bg-slate-700/50 border-slate-700' : 'bg-white hover:bg-gray-50 border-gray-200'} border hover:border-blue-500 rounded-lg text-left transition-all group`}
                           >
-                            <p className="text-xs text-gray-400 group-hover:text-gray-300 transition-colors">
+                            <p className={`text-xs ${theme === 'dark' ? 'text-gray-400 group-hover:text-gray-300' : 'text-gray-600 group-hover:text-gray-900'} transition-colors font-medium`}>
                               {suggestion}
                             </p>
                           </button>
@@ -1384,21 +1507,21 @@ function App() {
             </div>
           </div>
 
-          <div className="border-t border-gray-700 bg-gray-800/80 p-4">
-            <div className="max-w-4xl mx-auto flex gap-2">
+          <div className={`${theme === 'dark' ? 'border-slate-700 bg-slate-900/95' : 'border-gray-200 bg-white/95'} border-t backdrop-blur-xl p-5 shadow-2xl`}>
+            <div className="max-w-5xl mx-auto flex gap-3">
               <input
                 type="text"
                 value={input}
                 onChange={(e) => setInput(e.target.value)}
                 onKeyPress={handleKeyPress}
-                placeholder="Ask about your data or request a chart..."
+                placeholder="Ask about your data or request a visualization..."
                 disabled={loading}
-                className="flex-1 px-4 py-3 bg-gray-900 border border-gray-700 rounded-xl text-white placeholder-gray-500 focus:outline-none focus:ring-2 focus:ring-blue-500"
+                className={`flex-1 px-5 py-4 ${theme === 'dark' ? 'bg-slate-800 border-slate-700 text-white placeholder-gray-500' : 'bg-white border-gray-200 text-gray-900 placeholder-gray-400'} border rounded-xl focus:outline-none focus:ring-2 focus:ring-blue-500 shadow-lg font-medium`}
               />
               <button
                 onClick={() => handleSubmit()}
                 disabled={loading || !input.trim()}
-                className="px-6 py-3 bg-blue-600 hover:bg-blue-700 disabled:bg-gray-700 rounded-xl font-medium text-white transition-colors"
+                className="px-7 py-4 bg-gradient-to-r from-blue-600 to-purple-600 hover:from-blue-700 hover:to-purple-700 disabled:from-gray-700 disabled:to-gray-700 rounded-xl font-bold text-white transition-all shadow-lg hover:shadow-xl disabled:cursor-not-allowed"
               >
                 <Send className="w-5 h-5" />
               </button>
@@ -1407,7 +1530,10 @@ function App() {
         </div>
 
         {activeVisualization && (
-          <div className="w-1/2">
+          <div 
+            className="relative"
+            style={{ width: `${vizWidth}%` }}
+          >
             {renderVisualization()}
           </div>
         )}
@@ -1417,3 +1543,4 @@ function App() {
 }
 
 export default App;
+                      
