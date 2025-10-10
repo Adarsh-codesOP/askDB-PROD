@@ -1,273 +1,296 @@
 import { useState, useRef, useEffect } from 'react';
-import { Send, Database, Loader, Copy, Sparkles, MessageSquarePlus, Lightbulb, ChevronDown, ChevronRight, Table2, Menu, Layers, Network, X, Cloud, HardDrive, BarChart3, PieChart, LineChart, Download, TrendingUp, Sun, Moon, GripVertical, Code2, Braces, Binary, GitBranch } from 'lucide-react';
+import { Send, Database, Loader, Copy, Sparkles, MessageSquarePlus, Lightbulb, ChevronDown, ChevronRight, Table2, Menu, Layers, Network, X, Cloud, HardDrive, BarChart3, PieChart, LineChart, Download, TrendingUp, Sun, Moon, Code2, Braces, Binary } from 'lucide-react';
 import { BarChart, Bar, PieChart as RePieChart, Pie, LineChart as ReLineChart, Line, XAxis, YAxis, CartesianGrid, Tooltip, Legend, ResponsiveContainer, Cell } from 'recharts';
 
 // ER Diagram Canvas Component
-const ERDiagramCanvas = ({ dbInfo, isOpen}) => {
+const ERDiagramCanvas = ({ dbInfo, isOpen, theme }) => {
   const canvasRef = useRef(null);
   const containerRef = useRef(null);
 
   useEffect(() => {
     if (!isOpen || !canvasRef.current || !dbInfo) return;
     
-    const canvas = canvasRef.current;
-    const ctx = canvas.getContext('2d');
-    const DPR = window.devicePixelRatio || 1;
-    
-    const model = {
-      tables: dbInfo.tables || [],
-      columns: dbInfo.columns || {},
-      primary_keys: {}
-    };
-    
-    (dbInfo.tables || []).forEach(tableName => {
-      const cols = dbInfo.columns?.[tableName] || [];
-      const primaryKeys = cols.filter(col => col.primary_key).map(col => col.name);
-      if (primaryKeys.length > 0) {
-        model.primary_keys[tableName] = primaryKeys;
+    try {
+      const canvas = canvasRef.current;
+      const ctx = canvas.getContext('2d');
+      if (!ctx) return;
+      
+      const DPR = window.devicePixelRatio || 1;
+      
+      const colors = theme === 'dark' ? {
+        bg: '#0f172a',
+        tableBg: '#1e293b',
+        tableHeader: '#3b82f6',
+        text: '#ffffff',
+        subText: '#94a3b8',
+        border: '#334155',
+        primaryKey: '#fbbf24',
+        link: '#64748b'
+      } : {
+        bg: '#f8fafc',
+        tableBg: '#ffffff',
+        tableHeader: '#3b82f6',
+        text: '#0f172a',
+        subText: '#64748b',
+        border: '#e2e8f0',
+        primaryKey: '#f59e0b',
+        link: '#94a3b8'
+      };
+      
+      const model = {
+        tables: dbInfo.tables || [],
+        columns: dbInfo.columns || {},
+        primary_keys: {}
+      };
+      
+      // Ensure we have valid data
+      if (!model.tables || model.tables.length === 0) {
+        ctx.fillStyle = colors.text;
+        ctx.font = '16px Arial';
+        ctx.fillText('No tables found in database', 50, 50);
+        return;
       }
-    });
-    
-    let scale = 1;
-    let pan = { x: 20, y: 20 };
-    let isPanning = false;
-    let lastPan = { x: 0, y: 0 };
-    let tables = [];
-    let dragging = null;
-    
-    const colors = theme === 'dark' ? {
-      bg: '#0f172a',
-      tableBg: '#1e293b',
-      tableHeader: '#3b82f6',
-      text: '#ffffff',
-      subText: '#94a3b8',
-      border: '#334155',
-      primaryKey: '#fbbf24',
-      link: '#64748b'
-    } : {
-      bg: '#f8fafc',
-      tableBg: '#ffffff',
-      tableHeader: '#3b82f6',
-      text: '#0f172a',
-      subText: '#64748b',
-      border: '#e2e8f0',
-      primaryKey: '#f59e0b',
-      link: '#94a3b8'
-    };
-    
-    const resize = () => {
-      if (!canvas || !containerRef.current) return;
-      canvas.width = containerRef.current.clientWidth * DPR;
-      canvas.height = containerRef.current.clientHeight * DPR;
-      ctx.setTransform(DPR, 0, 0, DPR, 0, 0);
-      draw();
-    };
-    
-    const measureTable = (table) => {
-      const padding = 12;
-      const colHeight = 18;
-      const titleHeight = 26;
-      const maxColLength = Math.max(...table.cols.map(c => (c.name + ' : ' + c.type).length), table.name.length);
-      const width = Math.max(180, padding * 2 + maxColLength * 7);
-      const height = padding * 2 + titleHeight + table.cols.length * colHeight;
-      return { w: width, h: height, colHeight, titleHeight };
-    };
-    
-    const clear = () => { 
-      ctx.clearRect(0, 0, canvas.width / DPR, canvas.height / DPR); 
-    };
-    
-    const screenToWorld = (pt) => { 
-      return { x: pt.x / scale - pan.x, y: pt.y / scale - pan.y }; 
-    };
-    
-    const roundRect = (ctx, x, y, w, h, r) => {
-      ctx.beginPath();
-      ctx.moveTo(x + r, y);
-      ctx.lineTo(x + w - r, y);
-      ctx.arcTo(x + w, y, x + w, y + r, r);
-      ctx.lineTo(x + w, y + h - r);
-      ctx.arcTo(x + w, y + h, x + w - r, y + h, r);
-      ctx.lineTo(x + r, y + h);
-      ctx.arcTo(x, y + h, x, y + h - r, r);
-      ctx.lineTo(x, y + (topLeft ? r : 0));
-      ctx.arcTo(x, y, x + r, y, r);
-      ctx.closePath();
-    };
-    
-    const drawTable = (ctx, t) => {
-      ctx.fillStyle = colors.tableBg;
-      roundRect(ctx, t.x, t.y, t.w, t.h, 8);
-      ctx.fill();
-    
-      ctx.fillStyle = colors.tableHeader;
-      ctx.fillRect(t.x, t.y, t.w, t.titleHeight);
-      ctx.fillStyle = '#ffffff';
-      ctx.font = `bold ${14 / scale}px Arial`;
-      ctx.fillText(t.name, t.x + 10, t.y + t.titleHeight - 8);
-    
-      ctx.font = `${12 / scale}px Arial`;
-      for (let i = 0; i < t.cols.length; i++) {
-        const y = t.y + t.titleHeight + 10 + i * t.colHeight;
-        const col = t.cols[i];
-        
-        if (col.primary_key) {
-          ctx.fillStyle = colors.primaryKey;
-          ctx.fillRect(t.x + 6, y - 8, 3, 3);
+      
+      (dbInfo.tables || []).forEach(tableName => {
+        const cols = dbInfo.columns?.[tableName] || [];
+        const primaryKeys = cols.filter(col => col.primary_key).map(col => col.name);
+        if (primaryKeys.length > 0) {
+          model.primary_keys[tableName] = primaryKeys;
         }
-        
-        ctx.fillStyle = col.primary_key ? colors.primaryKey : colors.text;
-        ctx.fillText(col.name, t.x + 14, y);
-        
-        ctx.fillStyle = colors.subText;
-        ctx.font = `${10 / scale}px Arial`;
-        const colTypeX = t.x + 14 + ctx.measureText(col.name).width + 8;
-        ctx.fillText(col.type, colTypeX, y);
-        ctx.font = `${12 / scale}px Arial`;
-      }
-      
-      ctx.strokeStyle = colors.border;
-      ctx.lineWidth = 2 / scale;
-      ctx.strokeRect(t.x, t.y, t.w, t.h);
-    };
-    
-    const draw = () => {
-      clear();
-      ctx.save();
-      ctx.scale(scale, scale);
-      ctx.translate(pan.x, pan.y);
-      
-      for (const t of tables) {
-        drawTable(ctx, t);
-      }
-    
-      ctx.restore();
-    };
-    
-    const buildTables = () => {
-      tables = [];
-      const gap = 80;
-      const maxWidth = containerRef.current ? containerRef.current.clientWidth * 0.85 : 900;
-      
-      for (const name of model.tables) {
-        const cols = model.columns[name] || [];
-        const t = { name, cols: cols.map(c => ({
-          name: c.name || 'unnamed',
-          type: c.type || 'unknown',
-          primary_key: c.primary_key || false
-        })), x: 0, y: 0, w: 0, h: 0 };
-        const dims = measureTable(t);
-        t.w = dims.w;
-        t.h = dims.h;
-        t.colHeight = dims.colHeight;
-        t.titleHeight = dims.titleHeight;
-        tables.push(t);
-      }
-      
-      let x = 40, y = 40;
-      const rowHeight = Math.max(...tables.map(t => t.h), 0) + gap;
-      
-      tables.forEach(table => {
-        if (x + table.w > maxWidth) {
-          x = 40;
-          y += rowHeight;
-        }
-        
-        table.x = x;
-        table.y = y;
-        x += table.w + gap;
       });
       
-      draw();
-    };
-    
-    const handleMouseDown = (ev) => {
-      const rect = canvas.getBoundingClientRect();
-      const pos = { x: (ev.clientX - rect.left), y: (ev.clientY - rect.top) };
-      const world = screenToWorld(pos);
+      let scale = 1;
+      let pan = { x: 20, y: 20 };
+      let isPanning = false;
+      let lastPan = { x: 0, y: 0 };
+      let tables = [];
+      let dragging = null;
       
-      for (let i = tables.length - 1; i >= 0; i--) {
-        const t = tables[i];
-        if (world.x >= t.x && world.x <= t.x + t.w && world.y >= t.y && world.y <= t.y + t.h) {
-          dragging = { table: t, ox: world.x - t.x, oy: world.y - t.y };
-          tables.splice(i, 1);
-          tables.push(t);
-          draw();
-          return;
+      const resize = () => {
+        if (!canvas || !containerRef.current) return;
+        canvas.width = containerRef.current.clientWidth * DPR;
+        canvas.height = containerRef.current.clientHeight * DPR;
+        ctx.setTransform(DPR, 0, 0, DPR, 0, 0);
+        draw();
+      };
+      
+      const measureTable = (table) => {
+        const padding = 12;
+        const colHeight = 18;
+        const titleHeight = 26;
+        const maxColLength = Math.max(...table.cols.map(c => (c.name + ' : ' + c.type).length), table.name.length);
+        const width = Math.max(180, padding * 2 + maxColLength * 7);
+        const height = padding * 2 + titleHeight + table.cols.length * colHeight;
+        return { w: width, h: height, colHeight, titleHeight };
+      };
+      
+      const clear = () => { 
+        ctx.clearRect(0, 0, canvas.width / DPR, canvas.height / DPR); 
+      };
+      
+      const screenToWorld = (pt) => { 
+        return { x: pt.x / scale - pan.x, y: pt.y / scale - pan.y }; 
+      };
+      
+      const roundRect = (ctx, x, y, w, h, r) => {
+        ctx.beginPath();
+        ctx.moveTo(x + r, y);
+        ctx.lineTo(x + w - r, y);
+        ctx.arcTo(x + w, y, x + w, y + r, r);
+        ctx.lineTo(x + w, y + h - r);
+        ctx.arcTo(x + w, y + h, x + w - r, y + h, r);
+        ctx.lineTo(x + r, y + h);
+        ctx.arcTo(x, y + h, x, y + h - r, r);
+        ctx.lineTo(x, y + r);
+        ctx.arcTo(x, y, x + r, y, r);
+        ctx.closePath();
+      };
+      
+      const drawTable = (ctx, t) => {
+        ctx.fillStyle = colors.tableBg;
+        roundRect(ctx, t.x, t.y, t.w, t.h, 8);
+        ctx.fill();
+      
+        ctx.fillStyle = colors.tableHeader;
+        ctx.fillRect(t.x, t.y, t.w, t.titleHeight);
+        ctx.fillStyle = '#ffffff';
+        ctx.font = `bold ${14 / scale}px Arial`;
+        ctx.fillText(t.name, t.x + 10, t.y + t.titleHeight - 8);
+      
+        ctx.font = `${12 / scale}px Arial`;
+        for (let i = 0; i < t.cols.length; i++) {
+          const y = t.y + t.titleHeight + 10 + i * t.colHeight;
+          const col = t.cols[i];
+          
+          if (col.primary_key) {
+            ctx.fillStyle = colors.primaryKey;
+            ctx.fillRect(t.x + 6, y - 8, 3, 3);
+          }
+          
+          ctx.fillStyle = col.primary_key ? colors.primaryKey : colors.text;
+          ctx.fillText(col.name, t.x + 14, y);
+          
+          ctx.fillStyle = colors.subText;
+          ctx.font = `${10 / scale}px Arial`;
+          const colTypeX = t.x + 14 + ctx.measureText(col.name).width + 8;
+          ctx.fillText(col.type, colTypeX, y);
+          ctx.font = `${12 / scale}px Arial`;
         }
-      }
+        
+        ctx.strokeStyle = colors.border;
+        ctx.lineWidth = 2 / scale;
+        ctx.strokeRect(t.x, t.y, t.w, t.h);
+      };
       
-      isPanning = true;
-      lastPan = { x: ev.clientX, y: ev.clientY };
-    };
-    
-    const handleMouseMove = (ev) => {
-      if (dragging) {
+      const draw = () => {
+        clear();
+        ctx.save();
+        ctx.scale(scale, scale);
+        ctx.translate(pan.x, pan.y);
+        
+        for (const t of tables) {
+          drawTable(ctx, t);
+        }
+      
+        ctx.restore();
+      };
+      
+      const buildTables = () => {
+        tables = [];
+        const gap = 80;
+        const maxWidth = containerRef.current ? containerRef.current.clientWidth * 0.85 : 900;
+        
+        for (const name of model.tables) {
+          const cols = model.columns[name] || [];
+          const t = { name, cols: cols.map(c => ({
+            name: c.name || 'unnamed',
+            type: c.type || 'unknown',
+            primary_key: c.primary_key || false
+          })), x: 0, y: 0, w: 0, h: 0 };
+          const dims = measureTable(t);
+          t.w = dims.w;
+          t.h = dims.h;
+          t.colHeight = dims.colHeight;
+          t.titleHeight = dims.titleHeight;
+          tables.push(t);
+        }
+        
+        let x = 40, y = 40;
+        const rowHeight = Math.max(...tables.map(t => t.h), 0) + gap;
+        
+        tables.forEach(table => {
+          if (x + table.w > maxWidth) {
+            x = 40;
+            y += rowHeight;
+          }
+          
+          table.x = x;
+          table.y = y;
+          x += table.w + gap;
+        });
+        
+        draw();
+      };
+      
+      const handleMouseDown = (ev) => {
         const rect = canvas.getBoundingClientRect();
         const pos = { x: (ev.clientX - rect.left), y: (ev.clientY - rect.top) };
         const world = screenToWorld(pos);
-        dragging.table.x = world.x - dragging.ox;
-        dragging.table.y = world.y - dragging.oy;
-        draw();
-      } else if (isPanning) {
-        const dx = (ev.clientX - lastPan.x) / scale;
-        const dy = (ev.clientY - lastPan.y) / scale;
-        pan.x += dx;
-        pan.y += dy;
+        
+        for (let i = tables.length - 1; i >= 0; i--) {
+          const t = tables[i];
+          if (world.x >= t.x && world.x <= t.x + t.w && world.y >= t.y && world.y <= t.y + t.h) {
+            dragging = { table: t, ox: world.x - t.x, oy: world.y - t.y };
+            tables.splice(i, 1);
+            tables.push(t);
+            draw();
+            return;
+          }
+        }
+        
+        isPanning = true;
         lastPan = { x: ev.clientX, y: ev.clientY };
+      };
+      
+      const handleMouseMove = (ev) => {
+        if (dragging) {
+          const rect = canvas.getBoundingClientRect();
+          const pos = { x: (ev.clientX - rect.left), y: (ev.clientY - rect.top) };
+          const world = screenToWorld(pos);
+          dragging.table.x = world.x - dragging.ox;
+          dragging.table.y = world.y - dragging.oy;
+          draw();
+        } else if (isPanning) {
+          const dx = (ev.clientX - lastPan.x) / scale;
+          const dy = (ev.clientY - lastPan.y) / scale;
+          pan.x += dx;
+          pan.y += dy;
+          lastPan = { x: ev.clientX, y: ev.clientY };
+          draw();
+        }
+      };
+      
+      const handleMouseUp = () => {
+        dragging = null;
+        isPanning = false;
+      };
+      
+      const handleWheel = (ev) => {
+        ev.preventDefault();
+        const rect = canvas.getBoundingClientRect();
+        const cursor = { x: ev.clientX - rect.left, y: ev.clientY - rect.top };
+        const before = screenToWorld(cursor);
+        const delta = -ev.deltaY * 0.001;
+        const newScale = Math.min(3, Math.max(0.3, scale * (1 + delta)));
+        scale = newScale;
+        const after = screenToWorld(cursor);
+        pan.x += (before.x - after.x);
+        pan.y += (before.y - after.y);
         draw();
-      }
-    };
-    
-    const handleMouseUp = () => {
-      dragging = null;
-      isPanning = false;
-    };
-    
-    const handleWheel = (ev) => {
-      ev.preventDefault();
-      const rect = canvas.getBoundingClientRect();
-      const cursor = { x: ev.clientX - rect.left, y: ev.clientY - rect.top };
-      const before = screenToWorld(cursor);
-      const delta = -ev.deltaY * 0.001;
-      const newScale = Math.min(3, Math.max(0.3, scale * (1 + delta)));
-      scale = newScale;
-      const after = screenToWorld(cursor);
-      pan.x += (before.x - after.x);
-      pan.y += (before.y - after.y);
-      draw();
-    };
-    
-    const handleContextMenu = (ev) => {
-      ev.preventDefault();
-      scale = 1;
-      pan = { x: 20, y: 20 };
-      draw();
-    };
-    
-    resize();
-    buildTables();
-    
-    canvas.addEventListener('mousedown', handleMouseDown);
-    window.addEventListener('mousemove', handleMouseMove);
-    window.addEventListener('mouseup', handleMouseUp);
-    canvas.addEventListener('wheel', handleWheel, { passive: false });
-    canvas.addEventListener('contextmenu', handleContextMenu);
-    window.addEventListener('resize', resize);
-    
-    return () => {
-      canvas.removeEventListener('mousedown', handleMouseDown);
-      window.removeEventListener('mousemove', handleMouseMove);
-      window.removeEventListener('mouseup', handleMouseUp);
-      canvas.removeEventListener('wheel', handleWheel);
-      canvas.removeEventListener('contextmenu', handleContextMenu);
-      window.removeEventListener('resize', resize);
-    };
+      };
+      
+      const handleContextMenu = (ev) => {
+        ev.preventDefault();
+        scale = 1;
+        pan = { x: 20, y: 20 };
+        draw();
+      };
+      
+      resize();
+      buildTables();
+      
+      canvas.addEventListener('mousedown', handleMouseDown);
+      window.addEventListener('mousemove', handleMouseMove);
+      window.addEventListener('mouseup', handleMouseUp);
+      canvas.addEventListener('wheel', handleWheel, { passive: false });
+      canvas.addEventListener('contextmenu', handleContextMenu);
+      window.addEventListener('resize', resize);
+      
+      return () => {
+        canvas.removeEventListener('mousedown', handleMouseDown);
+        window.removeEventListener('mousemove', handleMouseMove);
+        window.removeEventListener('mouseup', handleMouseUp);
+        canvas.removeEventListener('wheel', handleWheel);
+        canvas.removeEventListener('contextmenu', handleContextMenu);
+        window.removeEventListener('resize', resize);
+      };
+    } catch (error) {
+      console.error('Error rendering ER diagram:', error);
+    }
   }, [isOpen, dbInfo, theme]);
 
   return (
     <div ref={containerRef} className="w-full h-full relative">
       <canvas ref={canvasRef} className="w-full h-full" style={{ cursor: 'grab' }} />
+      {(!dbInfo || !dbInfo.tables || dbInfo.tables.length === 0) && (
+        <div className="absolute inset-0 flex items-center justify-center">
+          <div className={`${theme === 'dark' ? 'bg-gray-800/90 text-gray-300' : 'bg-white/90 text-gray-700'} p-6 rounded-lg shadow-lg text-center`}>
+            <Database className="w-12 h-12 mx-auto mb-3 opacity-50" />
+            <p className="font-semibold">No schema data available</p>
+            <p className="text-sm opacity-75 mt-1">Please connect to a database first</p>
+          </div>
+        </div>
+      )}
       <div className={`absolute bottom-6 right-6 ${theme === 'dark' ? 'bg-gray-800/90 border-gray-600 text-gray-300' : 'bg-white/90 border-gray-300 text-gray-700'} border p-3 rounded-lg text-xs backdrop-blur-sm shadow-lg`}>
         <div className="font-semibold mb-1">Controls:</div>
         <div>• Drag tables to move</div>
@@ -711,7 +734,8 @@ function App() {
 
               <button
                 onClick={() => setShowERDiagram(true)}
-                className="w-full mt-4 px-4 py-2.5 bg-gradient-to-r from-blue-600 to-cyan-600 hover:from-blue-700 hover:to-cyan-700 rounded-lg text-xs font-semibold text-white transition-all flex items-center justify-center gap-2 shadow-lg hover:shadow-xl"
+                className="w-full mt-4 px-4 py-2.5 bg-gradient-to-r from-blue-600 to-cyan-600 hover:from-blue-700 hover:to-cyan-700 disabled:from-gray-600 disabled:to-gray-600 disabled:cursor-not-allowed disabled:opacity-50 rounded-lg text-xs font-semibold text-white transition-all flex items-center justify-center gap-2 shadow-lg hover:shadow-xl"
+                disabled={!schemaInfo || !schemaInfo.tables || schemaInfo.tables.length === 0}
               >
                 <Network className="w-4 h-4" />
                 View ER Diagram
@@ -1142,6 +1166,16 @@ function App() {
                       <label className={`block text-sm font-bold ${theme === 'dark' ? 'text-gray-200' : 'text-gray-800'} mb-2`}>Host</label>
                       <input
                         type="text"
+                        value={dbConfig.host}
+                        onChange={(e) => setDbConfig({...dbConfig, host: e.target.value})}
+                        placeholder="localhost"
+                        className={`w-full px-4 py-3 ${theme === 'dark' ? 'bg-slate-800 border-slate-700 text-white placeholder-gray-500' : 'bg-white border-gray-200 text-gray-900 placeholder-gray-400'} border rounded-xl focus:outline-none focus:ring-2 focus:ring-blue-500`}
+                      />
+                    </div>
+                    <div>
+                      <label className={`block text-sm font-bold ${theme === 'dark' ? 'text-gray-200' : 'text-gray-800'} mb-2`}>Port</label>
+                      <input
+                        type="text"
                         value={dbConfig.port}
                         onChange={(e) => setDbConfig({...dbConfig, port: e.target.value})}
                         placeholder={getDefaultPort(dbConfig.dbType)}
@@ -1284,28 +1318,30 @@ function App() {
     );
   }
 
-return (
-    <div className="h-screen bg-gradient-to-br from-gray-900 via-gray-800 to-gray-900 flex flex-col">
+  return (
+    <div className={`h-screen ${theme === 'dark' ? 'bg-gradient-to-br from-slate-950 via-slate-900 to-slate-950' : 'bg-gradient-to-br from-gray-50 via-white to-gray-50'} flex flex-col transition-colors duration-300`}>
       {showERDiagram && (
         <div className="fixed inset-0 bg-black/80 backdrop-blur-sm z-50 flex items-center justify-center p-4">
-          <div className="w-[95%] h-[95%] bg-gray-900 rounded-2xl border border-gray-700 overflow-hidden flex flex-col shadow-2xl">
-            <div className="px-6 py-4 border-b border-gray-700 flex items-center justify-between bg-gray-800">
+          <div className={`w-[95%] h-[95%] ${theme === 'dark' ? 'bg-slate-900 border-slate-700' : 'bg-white border-gray-200'} rounded-2xl border overflow-hidden flex flex-col shadow-2xl`}>
+            <div className={`px-6 py-4 ${theme === 'dark' ? 'border-slate-700 bg-slate-800' : 'border-gray-200 bg-gray-50'} border-b flex items-center justify-between`}>
               <div className="flex items-center gap-3">
-                <Network className="w-6 h-6 text-blue-400" />
+                <div className="p-2 bg-gradient-to-br from-blue-500 to-purple-500 rounded-lg">
+                  <Network className="w-6 h-6 text-white" />
+                </div>
                 <div>
-                  <h2 className="text-lg font-bold text-white">Entity Relationship Diagram</h2>
-                  <p className="text-xs text-gray-400">{dbInfo?.name} - {dbInfo?.type}</p>
+                  <h2 className={`text-lg font-bold ${theme === 'dark' ? 'text-white' : 'text-gray-900'}`}>Entity Relationship Diagram</h2>
+                  <p className={`text-xs ${theme === 'dark' ? 'text-gray-400' : 'text-gray-600'}`}>{dbInfo?.name} - {dbInfo?.type}</p>
                 </div>
               </div>
               <button
                 onClick={() => setShowERDiagram(false)}
-                className="p-2 hover:bg-gray-700 rounded-lg transition-colors"
+                className={`p-2 ${theme === 'dark' ? 'hover:bg-slate-700' : 'hover:bg-gray-100'} rounded-lg transition-colors`}
               >
-                <X className="w-5 h-5 text-gray-400" />
+                <X className={`w-5 h-5 ${theme === 'dark' ? 'text-gray-400' : 'text-gray-600'}`} />
               </button>
             </div>
             <div className="flex-1 overflow-hidden">
-              <ERDiagramCanvas dbInfo={schemaInfo} isOpen={showERDiagram} />
+              <ERDiagramCanvas dbInfo={schemaInfo} isOpen={showERDiagram} theme={theme} />
             </div>
           </div>
         </div>
@@ -1543,4 +1579,3 @@ return (
 }
 
 export default App;
-                      
